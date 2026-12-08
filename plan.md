@@ -107,20 +107,20 @@ chat2sql/
 
 **Tujuan:** semua alat siap dipakai.
 
-- [ ] Buat virtual environment supaya library proyek tidak bercampur dengan sistem:
+- [x] Buat virtual environment supaya library proyek tidak bercampur dengan sistem:
   ```bash
   cd ~/learn/chat2sql
   python3 -m venv .venv
   source .venv/bin/activate
   ```
-- [ ] Install library untuk pekerjaan lokal:
+- [x] Install library untuk pekerjaan lokal:
   ```bash
-  pip install pandas jupyter sqlglot gradio requests tqdm
+  pip install pandas jupyter sqlglot gradio requests tqdm faker
   ```
   (`sqlglot` membantu mem-parsing SQL; `gradio` untuk demo.)
-- [ ] `git init` lalu buat `.gitignore` berisi `.venv/`, `models/`, `*.gguf`. Commit pertama. Git ibarat *save game*: kalau rusak, bisa kembali ke versi sebelumnya.
+- [x] `git init` lalu buat `.gitignore` berisi `.venv/`, `models/`, `*.gguf`. Commit pertama. Git ibarat *save game*: kalau rusak, bisa kembali ke versi sebelumnya.
 - [ ] Buat akun **Google Colab** (pakai akun Google) dan **Hugging Face** (huggingface.co). Di HF, buat *Access Token* dengan izin write: Settings → Access Tokens.
-- [ ] Tes Ollama: `ollama run qwen2.5:1.5b`, lalu ketik pertanyaan apa saja. Ini model **dasar**, nanti dipakai sebagai pembanding.
+- [x] Tes Ollama: `ollama run qwen2.5:1.5b`, lalu ketik pertanyaan apa saja. Ini model **dasar**, nanti dipakai sebagai pembanding.
 
 **Selesai jika:** `.venv` aktif, `jupyter notebook` bisa dibuka, dan Ollama bisa menjawab.
 
