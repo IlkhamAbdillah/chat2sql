@@ -392,13 +392,20 @@ Isi modul (`src/execution_evaluator.py`):
 **Tujuan:** aplikasi web sederhana yang bisa ditunjukkan ke orang lain.
 
 Fitur minimal `app/app.py`:
-- [ ] Pilihan database: `ecommerce.db` (default), atau upload file `.db` sendiri.
-- [ ] Panel skema: tampilkan `CREATE TABLE` yang dibaca otomatis dari `sqlite_master`.
-- [ ] Kotak pertanyaan → panggil Ollama `chat2sql` → tampilkan **query SQL** (`gr.Code(language="sql")`).
-- [ ] Jalankan query lewat **guardrail dan koneksi read-only** dari `execution_evaluator.py`, lalu tampilkan **tabel hasil** (`gr.Dataframe`, batasi misalnya 100 baris).
-- [ ] Pesan error yang ramah: "Query ditolak karena bukan SELECT" atau "Query error: …".
-- [ ] Beberapa tombol contoh pertanyaan supaya demo cepat dicoba.
-- [ ] Jalankan dengan `python app/app.py`, lalu buka `http://localhost:7860`.
+- [x] Pilihan database: `ecommerce.db` (default), atau upload file `.db` sendiri.
+- [x] Panel skema: tampilkan `CREATE TABLE` yang dibaca otomatis dari `sqlite_master`.
+- [x] Kotak pertanyaan → panggil Ollama `chat2sql` → tampilkan **query SQL** (`gr.Code(language="sql")`).
+- [x] Jalankan query lewat **guardrail dan koneksi read-only** dari `execution_evaluator.py`, lalu tampilkan **tabel hasil** (`gr.Dataframe`, batasi misalnya 100 baris).
+- [x] Pesan error yang ramah: "Query ditolak karena bukan SELECT" atau "Query error: …".
+- [x] Beberapa tombol contoh pertanyaan supaya demo cepat dicoba.
+- [x] Jalankan dengan `python app/app.py`, lalu buka `http://localhost:7860`.
+
+> 📝 **Hasil Fase 9:** `python app/app.py` → `http://localhost:7860` (pakai `.venv`, Ollama harus menyala).
+> - **Database:** 🛒 E-commerce Indonesia, 🎌 Koleksi Anime (`src/anime_db.py`: studio, anime, karakter, tontonan; skor bersifat ilustrasi), atau upload file SQLite sendiri. Database contoh dibuat otomatis saat app dijalankan.
+> - **Model:** `chat2sql-v3` (default) atau model dasar `qwen2.5:1.5b`, sehingga keduanya bisa dibandingkan langsung.
+> - **SQL bisa diedit** lalu dijalankan ulang, tetap lewat guardrail. `DELETE`/`DROP` ditolak dengan pesan ramah, baik dari model maupun dari ketikan pengguna.
+> - **Eksperimen "contoh nilai kolom"** (`value_hints()` di `execution_evaluator.py`): nilai kolom teks yang pilihannya sedikit ditempel setelah skema (`-- transaksi.status: 'Dibatalkan', 'Dikirim', 'Selesai'`). Di 40 soal e-commerce fitur ini **tidak** menaikkan akurasi (v3: 52,5% → 52,5%; dasar: 65% → 57,5%; `eval_ecommerce.py --values`). Ejaan nilai memang jadi benar, tetapi format masukan yang belum pernah dilihat saat training membuat model lebih sering salah alias/JOIN. Karena itu fitur ini menjadi pilihan dengan default **mati**.
+> - Logika app diuji di `tests/test_app.py` (total 50 tes; `pytest` sekarang hanya membaca folder `tests/` lewat `pytest.ini`).
 
 **Selesai jika:** kamu bisa mengetik pertanyaan bahasa Indonesia dan melihat SQL serta tabel hasilnya.
 

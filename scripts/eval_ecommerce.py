@@ -9,6 +9,8 @@ Dua cara menjalankan model:
   1) Lewat Ollama (cepat; model harus sudah ada di Ollama):
        python scripts/eval_ecommerce.py ollama --model qwen2.5:1.5b --name ollama_base
        python scripts/eval_ecommerce.py ollama --model chat2sql     --name ollama_chat2sql   (Fase 8)
+       python scripts/eval_ecommerce.py ollama --model chat2sql-v3  --name ollama_chat2sql_v3_values --values
+         (--values: skema + contoh nilai kolom teks, seperti di demo Fase 9)
 
   2) Lewat Hugging Face + adapter di CPU (butuh torch, transformers, peft; ±15–30 menit):
        python scripts/eval_ecommerce.py hf --adapter USERNAME/qwen2.5-1.5b-chat2sql-lora
@@ -27,7 +29,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
 from data_utils import load_jsonl, save_jsonl  # noqa: E402
-from execution_evaluator import evaluate_on_db, schema_from_db  # noqa: E402
+from execution_evaluator import evaluate_on_db, read_schema  # noqa: E402
 from inference import extract_sql  # noqa: E402
 from prompt import build_messages  # noqa: E402
 
@@ -116,11 +118,13 @@ def main():
     o = sub.add_parser("ollama")
     o.add_argument("--model", required=True)
     o.add_argument("--name", required=True)
+    o.add_argument("--values", action="store_true",
+                   help="tempel contoh nilai kolom teks setelah skema (fitur demo Fase 9)")
     h = sub.add_parser("hf")
     h.add_argument("--adapter", required=True)
     args = ap.parse_args()
 
-    schema = schema_from_db(sqlite3.connect(DB))
+    schema = read_schema(str(DB), with_values=getattr(args, "values", False))
     jobs = make_jobs(load_jsonl(QUESTIONS), schema)
     print(f"{len(jobs)} prompt ({len(jobs) // len(LANGS)} soal × {len(LANGS)} bahasa)")
 

@@ -1,0 +1,106 @@
+"""Tes logika demo Fase 9 (tanpa browser dan tanpa Ollama)."""
+import sqlite3
+import sys
+from pathlib import Path
+
+import pytest
+import requests
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "src"))
+sys.path.insert(0, str(ROOT / "app"))
+
+import app as copilot  # noqa: E402
+from anime_db import create_anime_db  # noqa: E402
+from execution_evaluator import read_schema, value_hints  # noqa: E402
+
+
+@pytest.fixture
+def anime_db(tmp_path):
+    return str(create_anime_db(tmp_path / "anime.db"))
+
+
+def test_read_schema_matches_training_format(anime_db):
+    schema = read_schema(anime_db)
+    assert schema.startswith("CREATE TABLE studio (id_studio INTEGER, nama_studio VARCHAR")
+    assert "PRIMARY KEY" not in schema and "\n" not in schema
+
+
+def test_value_hints_only_low_cardinality_text(anime_db):
+    hints = value_hints(sqlite3.connect(anime_db))
+    assert "-- karakter.peran: 'Pendukung', 'Utama'" in hints
+    assert "tontonan.status" in hints
+    assert "anime.judul" not in hints        # 21 judul > 12 → dilewati
+    assert "skor" not in hints               # kolom angka dilewati
+    assert read_schema(anime_db, with_values=True).endswith(hints)
+
+
+def test_read_schema_does_not_modify_db(anime_db):
+    before = Path(anime_db).read_bytes()
+    read_schema(anime_db, with_values=True)
+    assert Path(anime_db).read_bytes() == before
+
+
+def test_execute_select(anime_db):
+    df, status = copilot.execute("SELECT judul FROM anime WHERE tahun_rilis = 2022", anime_db)
+    assert sorted(df["judul"]) == ["Bocchi the Rock!", "Chainsaw Man"]
+    assert status.startswith("✅ 2 baris")
+
+
+def test_execute_blocks_writes(anime_db):
+    df, status = copilot.execute("DELETE FROM anime", anime_db)
+    assert df is None and "ditolak" in status
+    df, status = copilot.execute("SELECT 1; DROP TABLE anime", anime_db)
+    assert df is None and "ditolak" in status
+    assert sqlite3.connect(anime_db).execute("SELECT COUNT(*) FROM anime").fetchone()[0] == 21
+
+
+def test_execute_error_and_empty(anime_db):
+    df, status = copilot.execute("SELECT nama_pelanggan FROM anime", anime_db)
+    assert df is None and "Query error" in status
+    df, status = copilot.execute("SELECT judul FROM anime WHERE skor > 100", anime_db)
+    assert len(df) == 0 and "tidak ada baris" in status
+
+
+def test_execute_limits_rows(tmp_path):
+    p = tmp_path / "big.db"
+    c = sqlite3.connect(p)
+    c.execute("CREATE TABLE t (x INTEGER)")
+    c.executemany("INSERT INTO t VALUES (?)", [(i,) for i in range(500)])
+    c.commit()
+    df, status = copilot.execute("SELECT x FROM t", str(p))
+    assert len(df) == copilot.MAX_SHOW and "lebih dari" in status
+
+
+def test_duplicate_column_names():
+    df = copilot.to_dataframe(["COUNT(*)", "COUNT(*)"], [(1, 2)])
+    assert list(df.columns) == ["COUNT(*)", "COUNT(*) (2)"]
+
+
+def test_ask_uses_model_output(anime_db, monkeypatch):
+    seen = {}
+
+    def fake_generate(schema, question, model):
+        seen.update(schema=schema, model=model)
+        return "SELECT COUNT(*) FROM anime WHERE genre = 'Action'", "raw"
+
+    monkeypatch.setattr(copilot, "generate_sql", fake_generate)
+    sql, df, status = copilot.ask("Ada berapa anime Action?", anime_db, "chat2sql-v3", with_values=True)
+    assert df.iloc[0, 0] == 7 and status.startswith("✅")
+    assert seen["model"] == "chat2sql-v3" and "-- anime.genre:" in seen["schema"]
+
+
+def test_ask_ollama_down(anime_db, monkeypatch):
+    def boom(*a, **k):
+        raise requests.ConnectionError()
+
+    monkeypatch.setattr(copilot, "generate_sql", boom)
+    sql, df, status = copilot.ask("apa saja?", anime_db, "chat2sql-v3")
+    assert df is None and "Ollama" in status
+
+
+def test_on_database_change_rejects_non_sqlite(tmp_path):
+    bad = tmp_path / "bukan.db"
+    bad.write_text("ini bukan database")
+    path, schema, *_ = copilot.on_database_change(copilot.UPLOAD, str(bad))
+    assert path is None and "Gagal" in schema

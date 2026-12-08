@@ -94,5 +94,53 @@
         "sulit": 0.6154
       }
     }
+  },
+  "ollama_chat2sql_v3_values": {
+    "id": {
+      "n": 40,
+      "syntax_validity": 0.725,
+      "exact_match": 0.275,
+      "execution_accuracy": 0.525,
+      "ex_per_level": {
+        "mudah": 0.5714,
+        "sedang": 0.5385,
+        "sulit": 0.4615
+      }
+    },
+    "en": {
+      "n": 40,
+      "syntax_validity": 0.9,
+      "exact_match": 0.4,
+      "execution_accuracy": 0.675,
+      "ex_per_level": {
+        "mudah": 0.7857,
+        "sedang": 0.7692,
+        "sulit": 0.4615
+      }
+    }
+  },
+  "ollama_base_values": {
+    "id": {
+      "n": 40,
+      "syntax_validity": 0.925,
+      "exact_match": 0.125,
+      "execution_accuracy": 0.575,
+      "ex_per_level": {
+        "mudah": 0.7857,
+        "sedang": 0.6154,
+        "sulit": 0.3077
+      }
+    },
+    "en": {
+      "n": 40,
+      "syntax_validity": 0.85,
+      "exact_match": 0.175,
+      "execution_accuracy": 0.575,
+      "ex_per_level": {
+        "mudah": 0.8571,
+        "sedang": 0.6154,
+        "sulit": 0.2308
+      }
+    }
   }
 }

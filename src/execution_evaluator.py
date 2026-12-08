@@ -108,6 +108,49 @@ def schema_from_db(conn: sqlite3.Connection) -> str:
     return "; ".join(parts)
 
 
+def value_hints(conn: sqlite3.Connection, max_distinct: int = 12, max_len: int = 40) -> str:
+    """Contoh nilai untuk kolom TEKS yang pilihannya sedikit (mis. status, kota, kategori).
+
+    Model tidak bisa melihat isi tabel, sehingga sering salah menebak ejaan nilai
+    ('E-wallet' vs 'E-Wallet', 'Karakter Utama' vs 'Utama'). Baris-baris ini
+    ditempel setelah skema supaya model tahu nilai yang benar-benar ada:
+        -- transaksi.status: 'Selesai', 'Dikirim', 'Dibatalkan'
+    Kolom dengan banyak nilai unik (nama, email, judul) dilewati.
+    """
+    lines = []
+    tables = conn.execute(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY rowid"
+    ).fetchall()
+    for (table,) in tables:
+        for col in conn.execute(f'PRAGMA table_info("{table}")').fetchall():
+            name, ctype = col[1], (col[2] or "").upper()
+            if any(t in ctype for t in _NUMERIC_TYPES) or "DATE" in ctype or "TIME" in ctype:
+                continue
+            vals = conn.execute(
+                f'SELECT DISTINCT "{name}" FROM "{table}" WHERE "{name}" IS NOT NULL LIMIT {max_distinct + 1}'
+            ).fetchall()
+            vals = [v[0] for v in vals if isinstance(v[0], str)]
+            if not vals or len(vals) > max_distinct or any(len(v) > max_len for v in vals):
+                continue
+            shown = ", ".join("'" + v.replace("'", "''") + "'" for v in sorted(vals))
+            lines.append(f"-- {table}.{name}: {shown}")
+    return "\n".join(lines)
+
+
+def read_schema(db_path: str, with_values: bool = False) -> str:
+    """Baca skema (dan opsional contoh nilai) dari file database tanpa mengubahnya."""
+    conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+    try:
+        schema = schema_from_db(conn)
+        if with_values:
+            hints = value_hints(conn)
+            if hints:
+                schema += "\n" + hints
+        return schema
+    finally:
+        conn.close()
+
+
 # ============================================================================
 # 2. EKSEKUSI DENGAN BATAS WAKTU
 # ============================================================================
