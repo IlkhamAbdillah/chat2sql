@@ -6,7 +6,12 @@ yang dipakai saat training. Template chat mengikuti format Qwen2.5
 
     python scripts/make_modelfile.py
     ollama create chat2sql -q q4_K_M -f models/Modelfile
+
+    # versi lain (mis. v2):
+    python scripts/make_modelfile.py --gguf chat2sql-v2-f16.gguf --out models/Modelfile.v2
+    ollama create chat2sql-v2 -q q4_K_M -f models/Modelfile.v2
 """
+import argparse
 import sys
 from pathlib import Path
 
@@ -39,7 +44,7 @@ TEMPLATE = '''{{- if .Messages }}
 
 MODELFILE = f'''# Chat2SQL: Qwen2.5-1.5B-Instruct + adapter QLoRA Text-to-SQL
 # Dibuat oleh scripts/make_modelfile.py, jangan diedit manual.
-FROM ./chat2sql-f16.gguf
+FROM ./{{GGUF}}
 
 TEMPLATE """{TEMPLATE}"""
 
@@ -53,7 +58,12 @@ PARAMETER stop "<|endoftext|>"
 '''
 
 if __name__ == "__main__":
-    out = ROOT / "models" / "Modelfile"
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--gguf", default="chat2sql-f16.gguf",
+                    help="nama file GGUF, relatif terhadap folder Modelfile")
+    ap.add_argument("--out", default=str(ROOT / "models" / "Modelfile"))
+    args = ap.parse_args()
+    out = Path(args.out)
     out.parent.mkdir(exist_ok=True)
-    out.write_text(MODELFILE)
+    out.write_text(MODELFILE.replace("{GGUF}", args.gguf))
     print("Tersimpan:", out)

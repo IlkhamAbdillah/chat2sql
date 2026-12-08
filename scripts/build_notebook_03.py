@@ -23,7 +23,7 @@ Notebook ini adalah **Fase 5** dari `plan.md` dan **dijalankan di Google Colab**
 1. **Upload data ke Google Drive.** Ekstrak `chat2sql_colab.zip` lalu upload foldernya, sehingga di Drive ada:
    ```
    MyDrive/chat2sql/
-   ├── dataset/train.jsonl, val.jsonl, test.jsonl, train_v2.jsonl, val_v2.jsonl, test_noisy.jsonl
+   ├── dataset/train.jsonl, val.jsonl, test.jsonl, train_v2.jsonl, val_v2.jsonl, train_v3.jsonl, val_v3.jsonl, test_noisy.jsonl
    └── src/prompt.py, data_utils.py, ...
    ```
 2. **Pilih GPU:** menu *Runtime → Change runtime type → T4 GPU → Save*.
@@ -83,6 +83,8 @@ md("""
 **Ubah `SMOKE_TEST` dan `DATA_VERSION` di sini.**
 
 > **Kenapa ada data v2?** Di data asli (v1), skema hanya berisi tabel/kolom yang dipakai jawabannya, sehingga model belajar "pakai semua yang ada di skema" dan gagal di database sungguhan (Fase 7). Data v2 menambahkan kolom dan tabel *pengecoh* yang tidak relevan (dibuat oleh `scripts/augment_schema.py`), supaya model belajar **memilih** yang benar.
+>
+> **Kenapa ada data v3?** Model v2 masih suka menambahkan JOIN yang tidak perlu di database e-commerce, karena di v2 tabel pengecoh hampir tidak pernah berbagi kolom kunci (`xxx_id`) dengan tabel yang dipakai, sementara setiap contoh JOIN selalu berbagi kunci. Data v3 menambahkan tabel pengecoh yang *terhubung* lewat kolom kunci tetapi tidak dipakai jawabannya, supaya model belajar bahwa "kunci yang sama" bukan berarti "harus JOIN".
  Hyperparameter lain adalah titik awal yang aman; ubah hanya jika ada alasannya.
 
 | Parameter | Nilai | Arti |
@@ -98,7 +100,7 @@ import sys, json, math, torch
 from pathlib import Path
 
 SMOKE_TEST = True          # ← True = uji coba singkat, False = training penuh
-DATA_VERSION = "v2"       # ← "v1" = data asli, "v2" = data dengan skema pengecoh (disarankan)
+DATA_VERSION = "v3"       # ← "v1" = data asli, "v2" = + skema pengecoh, "v3" = v2 + tabel pengecoh terhubung (disarankan)
 
 MODEL_ID   = "Qwen/Qwen2.5-1.5B-Instruct"
 LORA_R, LORA_ALPHA, LORA_DROPOUT = 16, 32, 0.05
@@ -387,7 +389,7 @@ Buka komentar kode di bawah, ganti `USERNAME`, lalu masukkan token *write* saat 
 code("""
 # from huggingface_hub import login
 # login()
-# REPO = f"USERNAME/qwen2.5-1.5b-chat2sql-lora" + SUFFIX.replace("_", "-")   # v2 → ...-lora-v2
+# REPO = f"USERNAME/qwen2.5-1.5b-chat2sql-lora" + SUFFIX.replace("_", "-")   # v3 → ...-lora-v3
 # trainer.model.push_to_hub(REPO, private=True)
 # tokenizer.push_to_hub(REPO, private=True)
 """)

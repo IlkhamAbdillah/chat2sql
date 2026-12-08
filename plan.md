@@ -315,6 +315,18 @@ Isi modul (`src/execution_evaluator.py`):
 > | `chat2sql` (QLoRA v1) | **22,5%** | **25,0%** |
 >
 > ⚠️ **Temuan penting:** model v1 hampir selalu meng-JOIN **semua** tabel dan memakai **semua** kolom di skema. Penyebabnya: di sql-create-context, skema hanya berisi tabel/kolom yang dipakai jawabannya (100% soal multi-tabel memakai semua tabelnya; 99,6% kolom skema dipakai). Model belajar jalan pintas "pakai semua yang ada di skema". **Perbaikan:** latih ulang dengan data v2 yang diberi tabel/kolom pengecoh (`scripts/augment_schema.py` → `train_v2.jsonl`, `val_v2.jsonl`, `test_noisy.jsonl`).
+>
+> **Hasil v2** (adapter `IlkhamAbdillah/qwen2.5-1.5b-chat2sql-lora-v2`, Ollama `chat2sql-v2`):
+>
+> | Model | test.jsonl EX (HF) | test_noisy EX (HF) | E-commerce EX ID | E-commerce EX EN |
+> |---|---|---|---|---|
+> | dasar | 58,0% | 33,4% | 65,0% | 75,0% |
+> | QLoRA v1 | 80,8% | – | 22,5% | 25,0% |
+> | QLoRA v2 | 77,9% | **73,2%** | 45,0% | 57,5% |
+>
+> v2 jauh lebih tahan terhadap skema yang "ramai" (test_noisy: dasar 33,4% → v2 73,2%), dengan biaya kecil di test biasa (80,8% → 77,9%). Di e-commerce, hasilnya naik dari 22,5% ke 45%, tetapi **masih kalah dari model dasar**.
+>
+> ⚠️ **Temuan kedua:** v2 menambahkan JOIN yang tidak perlu di **28 dari 56** soal satu tabel (model dasar: 12), misalnya "Ada berapa pelanggan di Jakarta?" → `JOIN transaksi`, sehingga yang terhitung adalah jumlah transaksi. Penyebabnya: di v2, tabel pengecoh hampir tidak pernah berbagi kolom kunci `xxx_id` dengan tabel yang dipakai (135 contoh), sedangkan contoh JOIN asli selalu berbagi kunci. Model belajar "ada kunci yang sama → JOIN". Di database nyata, semua tabel saling terhubung lewat kunci. **Perbaikan:** data v3 (`python scripts/augment_schema.py --version v3` → `train_v3.jsonl`, `val_v3.jsonl`) yang menambahkan tabel pengecoh *terhubung*: tabel itu berbagi kolom kunci, tetapi tidak dipakai jawabannya (5.796 contoh). Panjang maksimum 422 token, jadi masih aman.
 
 **Selesai jika:** ada angka EX untuk soal bahasa Indonesia dan beberapa contoh sukses dan gagal yang terdokumentasi.
 
@@ -351,6 +363,8 @@ Isi modul (`src/execution_evaluator.py`):
 > ollama create chat2sql -q q4_K_M -f models/Modelfile     # Ollama yang meng-quantize ke Q4_K_M
 > ```
 > File GGUF final disalin dari penyimpanan Ollama ke `models/chat2sql-q4_k_m.gguf` (986 MB). Model berjalan **100% di GPU** (Intel Arc, lewat Ollama di Windows). Evaluasi 1.000 soal test: Syntax 98,5% · EM 72,8% · **EX 81,9%** (versi HF Colab: 80,8%), jadi quantization **tidak** menurunkan akurasi. Rata-rata 1,2 detik per soal.
+>
+> Versi lain dibuat dengan langkah yang sama, misalnya v2: `merge_adapter.py --adapter ...-lora-v2 --out models/merged-v2`, konversi ke `models/chat2sql-v2-f16.gguf`, `make_modelfile.py --gguf chat2sql-v2-f16.gguf --out models/Modelfile.v2`, lalu `ollama create chat2sql-v2 -q q4_K_M -f models/Modelfile.v2`.
 
 **Selesai jika:** `ollama run chat2sql` menjawab dengan SQL yang benar dan EX versi GGUF mendekati versi Colab. ✅
 
