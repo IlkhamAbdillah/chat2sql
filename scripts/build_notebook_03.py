@@ -269,6 +269,16 @@ trainer = SFTTrainer(
     processing_class=tokenizer,
     peft_config=lora_config,
 )
+
+# PERBAIKAN untuk GPU T4: TRL otomatis mengubah bobot adapter LoRA ke bfloat16 bila model
+# dimuat 4-bit, padahal T4 tidak mendukung bfloat16 (error "_amp_foreach_non_finite_check_and_unscale_cuda
+# not implemented for 'BFloat16'"). Kembalikan ke float32, yaitu presisi penuh dan paling stabil.
+for name, param in trainer.model.named_parameters():
+    if param.requires_grad:
+        param.data = param.data.float()
+trainer.optimizer, trainer.lr_scheduler = None, None   # optimizer dibuat ulang saat train()
+
+print("Tipe data parameter yang dilatih:", {p.dtype for p in trainer.model.parameters() if p.requires_grad})
 trainer.model.print_trainable_parameters()
 """)
 
@@ -308,6 +318,7 @@ md("""
 |---|---|
 | `CUDA out of memory` | Memori GPU kurang. Ubah `BATCH, ACCUM = 4, 4` (total tetap 16), lalu *Runtime → Restart session* dan jalankan ulang |
 | `Attempting to unscale FP16 gradients` | Ada parameter LoRA berformat float16. Pastikan cell 7 memakai `dtype=torch.float16` dan versi library sesuai cell 2 |
+| `..._unscale_cuda" not implemented for 'BFloat16'` | Parameter LoRA masih bfloat16. Pastikan cell trainer (bagian 10) berisi blok "PERBAIKAN untuk GPU T4" dan output-nya `{torch.float32}` |
 | Loss jadi `nan` | Learning rate terlalu besar. Ubah `LR = 1e-4` |
 | Loss tidak turun sama sekali | Cek output cell "token mana yang dipelajari": harus berisi SQL |
 | Sesi terputus / *runtime disconnected* | Jalankan ulang semua cell; training otomatis lanjut dari checkpoint |
