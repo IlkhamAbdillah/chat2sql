@@ -52,6 +52,8 @@ Versinya **dikunci** (`==`) supaya notebook tetap jalan walau library merilis ve
 - `peft`: LoRA
 - `trl`: `SFTTrainer` untuk fine-tuning
 - `bitsandbytes`: memuat model dalam 4-bit (bagian "Q" dari QLoRA)
+
+> ℹ️ Kalau muncul `ERROR: pip's dependency resolver ... cudf-cu13 ... requires pyarrow<24`, **abaikan saja**. Itu hanya peringatan bahwa library `cudf` bawaan Colab (tidak kita pakai) meminta versi `pyarrow` lama. Instalasi kita tetap berhasil. Kalau setelahnya muncul error saat `import`, klik *Runtime → Restart session*, lalu lanjutkan dari cell 3 (tidak perlu install ulang).
 """)
 code("""
 # @colab-only
