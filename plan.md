@@ -271,21 +271,23 @@ Isi modul (`src/execution_evaluator.py`):
 
 > 📝 Notebook Fase 6 sudah disiapkan: `notebooks/04_evaluasi_finetune.ipynb` (dibuat dengan `scripts/build_notebook_04.py`, diuji di CPU dengan `scripts/test_notebook_04_cpu.py`).
 
-- [ ] Di Colab, muat model dasar dan adapter, lalu generate SQL untuk **soal test yang sama persis** dengan baseline (`do_sample=False`, `max_new_tokens=128`).
-- [ ] Di Colab juga, generate SQL dengan model dasar `Qwen/Qwen2.5-1.5B-Instruct` **tanpa adapter** (versi Hugging Face, fp16). Baseline Ollama di Fase 4 memakai versi yang sudah di-quantize ke Q4_K_M, jadi untuk perbandingan yang adil keduanya harus dijalankan dengan cara yang sama. Perbandingan Ollama vs Ollama (`qwen2.5:1.5b` vs `chat2sql`, sama-sama Q4_K_M) dilakukan di Fase 8.
-- [ ] Jalankan `execution_evaluator.py` (upload ke Colab, atau simpan prediksi lalu evaluasi di lokal).
-- [ ] Buat tabel perbandingan:
+- [x] Di Colab, muat model dasar dan adapter, lalu generate SQL untuk **soal test yang sama persis** dengan baseline (`do_sample=False`, `max_new_tokens=128`).
+- [x] Di Colab juga, generate SQL dengan model dasar `Qwen/Qwen2.5-1.5B-Instruct` **tanpa adapter** (versi Hugging Face, fp16). Baseline Ollama di Fase 4 memakai versi yang sudah di-quantize ke Q4_K_M, jadi untuk perbandingan yang adil keduanya harus dijalankan dengan cara yang sama. Perbandingan Ollama vs Ollama (`qwen2.5:1.5b` vs `chat2sql`, sama-sama Q4_K_M) dilakukan di Fase 8.
+- [x] Jalankan `execution_evaluator.py` (upload ke Colab, atau simpan prediksi lalu evaluasi di lokal).
+- [x] Buat tabel perbandingan:
 
   | Model | Syntax Validity | Exact Match | Execution Accuracy |
   |---|---|---|---|
   | Qwen2.5-1.5B-Instruct, Ollama Q4_K_M (Fase 4) | 94,1% | 50,0% | 60,4% |
-  | Qwen2.5-1.5B-Instruct, HF fp16 (baseline Colab) | ? | ? | ? |
-  | Qwen2.5-1.5B-Instruct + QLoRA, HF (Colab) | ? | ? | ? |
+  | Qwen2.5-1.5B-Instruct, HF fp16 (baseline Colab) | 94,4% | 50,3% | 58,0% |
+  | **Qwen2.5-1.5B-Instruct + QLoRA, HF (Colab)** | **99,2%** | **71,0%** | **80,8%** |
 
-- [ ] **Analisis kesalahan**: kelompokkan kegagalan per kategori (JOIN salah, agregasi salah, kolom salah, nilai WHERE salah). Hitung juga EX terpisah untuk soal yang ada JOIN dan yang tidak.
-- [ ] Kalau hasil belum memuaskan, ubah **satu** hal saja lalu latih ulang (misalnya epoch 1 → 2, atau tambah porsi data JOIN). Catat setiap eksperimen.
+- [x] **Analisis kesalahan**: kelompokkan kegagalan per kategori (JOIN salah, agregasi salah, kolom salah, nilai WHERE salah). Hitung juga EX terpisah untuk soal yang ada JOIN dan yang tidak.
+- [ ] *(Opsional)* Kalau hasil belum memuaskan, ubah **satu** hal saja lalu latih ulang (misalnya epoch 1 → 2, atau tambah porsi data JOIN). Catat setiap eksperimen.
 
-**Selesai jika:** EX model fine-tuned jelas lebih tinggi dari baseline dan tabel perbandingan tersimpan di `eval/results/`.
+> 📝 **Hasil Fase 6:** adapter `IlkhamAbdillah/qwen2.5-1.5b-chat2sql-lora`. EX naik **58,0% → 80,8% (+22,8 poin)**. Per kategori: simple 66,7→86,4 · aggregate 51,3→75,4 · group_by 65,9→87,8 · nested 60,0→75,0 · **join 27,4→60,4** · **set_op 27,3→72,7**. Fine-tuning memperbaiki 266 soal dan merusak 38 soal (24 di antaranya kategori simple), jadi bersihnya +228. Output model sekarang SQL murni (0 dari 1.000 dibungkus ```, tanpa `;`, tanpa kutip ganda). Kesalahan yang paling berkurang: huruf besar/kecil (109→22), kolom SELECT (61→15), kolom tidak ada (45→5), JOIN (13→1). Yang **masih tersisa**: fungsi agregasi (81→77), umumnya `COUNT(...)` ditambahkan pada pertanyaan "How many..." yang gold-nya tanpa agregasi. Sebagian sisa kesalahan berasal dari label gold WikiSQL yang keliru (misalnya `MIN(games) AS ↑`, "rank of 8" → `rank > 8`). Hasil dicek ulang secara lokal dengan evaluator yang sama, dan angkanya identik.
+
+**Selesai jika:** EX model fine-tuned jelas lebih tinggi dari baseline dan tabel perbandingan tersimpan di `eval/results/`. ✅
 
 ---
 
