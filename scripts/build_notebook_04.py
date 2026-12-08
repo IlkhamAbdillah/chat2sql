@@ -64,6 +64,8 @@ from pathlib import Path
 ADAPTER_ID = "USERNAME/qwen2.5-1.5b-chat2sql-lora"   # ← GANTI dengan repo adapter-mu
 BASE_MODEL = "Qwen/Qwen2.5-1.5B-Instruct"
 N_TEST     = 50          # ← 50 = uji coba, 1000 = evaluasi penuh
+TEST_FILE  = "test.jsonl"   # ← "test.jsonl" (skema asli) atau "test_noisy.jsonl" (skema + pengecoh)
+TAG        = ""             # ← awalan nama file hasil, misal "v2_" supaya hasil lama tidak tertimpa
 BATCH_SIZE = 16          # beberapa soal dikerjakan sekaligus supaya cepat
 MAX_NEW_TOKENS = 160
 
@@ -76,7 +78,7 @@ from error_analysis import classify_error
 
 RESULTS_DIR = PROJECT_DIR / "eval" / "results"
 RESULTS_DIR.mkdir(parents=True, exist_ok=True)
-test_rows = load_jsonl(PROJECT_DIR / "dataset" / "test.jsonl")[:N_TEST]
+test_rows = load_jsonl(PROJECT_DIR / "dataset" / TEST_FILE)[:N_TEST]
 print(f"{len(test_rows)} soal test | adapter: {ADAPTER_ID}")
 """)
 
@@ -128,7 +130,7 @@ def generate_batch(rows):
     return tokenizer.batch_decode(out[:, enc["input_ids"].shape[1]:], skip_special_tokens=True)
 
 def run_predictions(name, use_adapter):
-    path = RESULTS_DIR / f"{name}_preds.jsonl"
+    path = RESULTS_DIR / f"{TAG}{name}_preds.jsonl"
     preds, t0 = [], time.time()
     for i in tqdm(range(0, len(test_rows), BATCH_SIZE), desc=name):
         batch = test_rows[i:i + BATCH_SIZE]
@@ -237,11 +239,11 @@ def summary(name, rep):
             "exact_match": round(rep.exact_match, 4), "execution_accuracy": round(rep.execution_accuracy, 4),
             "ex_per_category": {c: round(ex, 4) for c, (n, ex) in rep.per_category.items()}}
 
-hasil = {"adapter_id": ADAPTER_ID, "n_test": len(test_rows),
+hasil = {"adapter_id": ADAPTER_ID, "test_file": TEST_FILE, "n_test": len(test_rows),
          "hf_base": summary("Qwen2.5-1.5B-Instruct HF fp16", rep_base),
          "hf_lora": summary("Qwen2.5-1.5B-Instruct + QLoRA HF fp16", rep_lora),
          "fixed_by_finetune": len(diperbaiki), "broken_by_finetune": len(dirusak)}
-out = RESULTS_DIR / "finetune_eval.json"
+out = RESULTS_DIR / f"{TAG}finetune_eval.json"
 out.write_text(json.dumps(hasil, indent=2, ensure_ascii=False))
 print(json.dumps(hasil, indent=2))
 print("\\nTersimpan:", out)

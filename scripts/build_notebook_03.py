@@ -23,7 +23,7 @@ Notebook ini adalah **Fase 5** dari `plan.md` dan **dijalankan di Google Colab**
 1. **Upload data ke Google Drive.** Ekstrak `chat2sql_colab.zip` lalu upload foldernya, sehingga di Drive ada:
    ```
    MyDrive/chat2sql/
-   ├── dataset/train.jsonl, val.jsonl, test.jsonl
+   ├── dataset/train.jsonl, val.jsonl, test.jsonl, train_v2.jsonl, val_v2.jsonl, test_noisy.jsonl
    └── src/prompt.py, data_utils.py, ...
    ```
 2. **Pilih GPU:** menu *Runtime → Change runtime type → T4 GPU → Save*.
@@ -80,7 +80,10 @@ print("OK:", PROJECT_DIR)
 md("""
 ## 4. Konfigurasi
 
-**Ubah `SMOKE_TEST` di sini.** Hyperparameter lain adalah titik awal yang aman; ubah hanya jika ada alasannya.
+**Ubah `SMOKE_TEST` dan `DATA_VERSION` di sini.**
+
+> **Kenapa ada data v2?** Di data asli (v1), skema hanya berisi tabel/kolom yang dipakai jawabannya, sehingga model belajar "pakai semua yang ada di skema" dan gagal di database sungguhan (Fase 7). Data v2 menambahkan kolom dan tabel *pengecoh* yang tidak relevan (dibuat oleh `scripts/augment_schema.py`), supaya model belajar **memilih** yang benar.
+ Hyperparameter lain adalah titik awal yang aman; ubah hanya jika ada alasannya.
 
 | Parameter | Nilai | Arti |
 |---|---|---|
@@ -95,6 +98,7 @@ import sys, json, math, torch
 from pathlib import Path
 
 SMOKE_TEST = True          # ← True = uji coba singkat, False = training penuh
+DATA_VERSION = "v2"       # ← "v1" = data asli, "v2" = data dengan skema pengecoh (disarankan)
 
 MODEL_ID   = "Qwen/Qwen2.5-1.5B-Instruct"
 LORA_R, LORA_ALPHA, LORA_DROPOUT = 16, 32, 0.05
@@ -103,9 +107,10 @@ BATCH, ACCUM = 8, 2
 MAX_LENGTH = 512
 SEED = 42
 
-RUN_NAME    = f"qlora-r{LORA_R}-ep{EPOCHS}" + ("-smoke" if SMOKE_TEST else "")
+SUFFIX      = "" if DATA_VERSION == "v1" else f"_{DATA_VERSION}"     # nama file data: train.jsonl / train_v2.jsonl
+RUN_NAME    = f"qlora-{DATA_VERSION}-r{LORA_R}-ep{EPOCHS}" + ("-smoke" if SMOKE_TEST else "")
 OUTPUT_DIR  = PROJECT_DIR / "checkpoints" / RUN_NAME          # checkpoint selama training
-ADAPTER_DIR = PROJECT_DIR / "models" / ("adapter-smoke" if SMOKE_TEST else "adapter")
+ADAPTER_DIR = PROJECT_DIR / "models" / (f"adapter-{DATA_VERSION}" + ("-smoke" if SMOKE_TEST else ""))
 
 sys.path.insert(0, str(PROJECT_DIR / "src"))
 from prompt import build_messages, SYSTEM
@@ -133,8 +138,8 @@ def to_example(r):
     msgs = build_messages(r["context"], r["question"], r["answer"])
     return {"prompt": msgs[:-1], "completion": msgs[-1:]}
 
-train_rows = load_jsonl(PROJECT_DIR / "dataset" / "train.jsonl")
-val_rows   = load_jsonl(PROJECT_DIR / "dataset" / "val.jsonl")
+train_rows = load_jsonl(PROJECT_DIR / "dataset" / f"train{SUFFIX}.jsonl")
+val_rows   = load_jsonl(PROJECT_DIR / "dataset" / f"val{SUFFIX}.jsonl")
 test_rows  = load_jsonl(PROJECT_DIR / "dataset" / "test.jsonl")
 if SMOKE_TEST:
     train_rows, val_rows = train_rows[:200], val_rows[:50]
@@ -382,8 +387,9 @@ Buka komentar kode di bawah, ganti `USERNAME`, lalu masukkan token *write* saat 
 code("""
 # from huggingface_hub import login
 # login()
-# trainer.model.push_to_hub("USERNAME/qwen2.5-1.5b-chat2sql-lora", private=True)
-# tokenizer.push_to_hub("USERNAME/qwen2.5-1.5b-chat2sql-lora", private=True)
+# REPO = f"USERNAME/qwen2.5-1.5b-chat2sql-lora" + SUFFIX.replace("_", "-")   # v2 → ...-lora-v2
+# trainer.model.push_to_hub(REPO, private=True)
+# tokenizer.push_to_hub(REPO, private=True)
 """)
 
 nb = nbf.v4.new_notebook()

@@ -93,6 +93,21 @@ def open_readonly(db_path: str) -> sqlite3.Connection:
     return conn
 
 
+def schema_from_db(conn: sqlite3.Connection) -> str:
+    """Tulis skema database dalam format ringkas yang SAMA dengan data latih:
+        CREATE TABLE pelanggan (id_pelanggan INTEGER, nama VARCHAR, ...); CREATE TABLE ...
+    (tanpa PRIMARY KEY/komentar, karena model hanya pernah melihat format ini).
+    """
+    parts = []
+    tables = conn.execute(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY rowid"
+    ).fetchall()
+    for (table,) in tables:
+        cols = conn.execute(f'PRAGMA table_info("{table}")').fetchall()
+        parts.append(f"CREATE TABLE {table} ({', '.join(f'{c[1]} {c[2] or "VARCHAR"}' for c in cols)})")
+    return "; ".join(parts)
+
+
 # ============================================================================
 # 2. EKSEKUSI DENGAN BATAS WAKTU
 # ============================================================================
@@ -409,6 +424,40 @@ def evaluate(records: list[dict], n_dbs: int = 3, progress: bool = True) -> Eval
         if not res.ex:
             failures.append({**r, "valid": res.valid, "em": res.em, "error": res.error})
 
+    n = len(results) or 1
+    return EvalReport(
+        n=len(results),
+        syntax_validity=sum(r.valid for r in results) / n,
+        exact_match=sum(r.em for r in results) / n,
+        execution_accuracy=sum(r.ex for r in results) / n,
+        gold_nonempty=sum(r.gold_nonempty for r in results) / n,
+        per_category={c: (len(v), sum(v) / len(v)) for c, v in by_cat.items()} if len(by_cat) > 1 else {},
+        failures=failures,
+    )
+
+
+def evaluate_on_db(db_path: str, records: list[dict], category_key: str = "category") -> EvalReport:
+    """Nilai prediksi pada database ASLI (bukan data dummy), misalnya ecommerce.db di Fase 7.
+
+    Setiap record minimal punya: answer (gold), pred.
+    """
+    conn = open_readonly(str(db_path))
+    results, by_cat, failures = [], {}, []
+    for r in records:
+        em = exact_match(r["answer"], r["pred"])
+        _, gold_rows = run_query(conn, r["answer"])
+        try:
+            _, pred_rows = run_query(conn, r["pred"])
+            valid, error = True, None
+            ex = results_match(gold_rows, pred_rows, _has_top_level_order_by(r["answer"]))
+        except QueryError as e:
+            valid, ex, error = False, False, str(e)
+        res = EvalResult(valid=valid, em=em, ex=ex, gold_nonempty=bool(gold_rows), error=error)
+        results.append(res)
+        by_cat.setdefault(r.get(category_key, "all"), []).append(ex)
+        if not ex:
+            failures.append({**r, "valid": valid, "em": em, "error": error})
+    conn.close()
     n = len(results) or 1
     return EvalReport(
         n=len(results),

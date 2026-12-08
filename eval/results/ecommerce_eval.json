@@ -1,0 +1,50 @@
+{
+  "ollama_base": {
+    "id": {
+      "n": 40,
+      "syntax_validity": 0.975,
+      "exact_match": 0.2,
+      "execution_accuracy": 0.65,
+      "ex_per_level": {
+        "mudah": 0.7857,
+        "sedang": 0.6154,
+        "sulit": 0.5385
+      }
+    },
+    "en": {
+      "n": 40,
+      "syntax_validity": 0.925,
+      "exact_match": 0.3,
+      "execution_accuracy": 0.75,
+      "ex_per_level": {
+        "mudah": 1.0,
+        "sedang": 0.8462,
+        "sulit": 0.3846
+      }
+    }
+  },
+  "ollama_chat2sql": {
+    "id": {
+      "n": 40,
+      "syntax_validity": 0.675,
+      "exact_match": 0.125,
+      "execution_accuracy": 0.225,
+      "ex_per_level": {
+        "mudah": 0.2857,
+        "sedang": 0.3077,
+        "sulit": 0.0769
+      }
+    },
+    "en": {
+      "n": 40,
+      "syntax_validity": 0.75,
+      "exact_match": 0.1,
+      "execution_accuracy": 0.25,
+      "ex_per_level": {
+        "mudah": 0.2143,
+        "sedang": 0.3846,
+        "sulit": 0.1538
+      }
+    }
+  }
+}

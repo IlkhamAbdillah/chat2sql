@@ -5,7 +5,8 @@ __pycache__/
 .ipynb_checkpoints/
 
 # Model & file besar (jangan masuk git)
-models/
+models/*
+!models/Modelfile
 *.gguf
 *.safetensors
 merged/

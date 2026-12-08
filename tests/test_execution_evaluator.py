@@ -127,3 +127,29 @@ def test_evaluate_one_syntax_error():
 def test_evaluate_one_blocks_dangerous_prediction():
     r = evaluate_one(CTX, GOLD, "DROP TABLE head")
     assert not r.valid and "guardrail" in r.error
+
+
+# ---------------------------------------------------------------- database asli
+
+
+def test_schema_from_db_matches_training_format():
+    from execution_evaluator import schema_from_db
+    conn = sqlite3.connect(":memory:")
+    conn.executescript("CREATE TABLE a (id INTEGER PRIMARY KEY, nama VARCHAR); CREATE TABLE b (x INTEGER)")
+    assert schema_from_db(conn) == "CREATE TABLE a (id INTEGER, nama VARCHAR); CREATE TABLE b (x INTEGER)"
+
+
+def test_evaluate_on_db(tmp_path):
+    from execution_evaluator import evaluate_on_db
+    db = tmp_path / "t.db"
+    conn = sqlite3.connect(db)
+    conn.executescript("CREATE TABLE t (kota VARCHAR); INSERT INTO t VALUES ('Jakarta'), ('Medan'), ('Jakarta');")
+    conn.commit()
+    conn.close()
+    gold = "SELECT COUNT(*) FROM t WHERE kota = 'Jakarta'"
+    rep = evaluate_on_db(db, [
+        {"answer": gold, "pred": gold},
+        {"answer": gold, "pred": "SELECT COUNT(*) FROM t WHERE kota = 'jakarta'"},   # beda huruf → salah
+        {"answer": gold, "pred": "DELETE FROM t"},                                   # ditolak
+    ])
+    assert rep.execution_accuracy == 1 / 3 and rep.syntax_validity == 2 / 3

@@ -295,17 +295,26 @@ Isi modul (`src/execution_evaluator.py`):
 
 **Tujuan:** menguji model di skema "dunia nyata" yang tidak pernah dilihatnya.
 
-- [ ] Di `src/ecommerce_db.py`, buat database `eval/ecommerce.db` dengan tabel, misalnya:
+- [x] Di `src/ecommerce_db.py`, buat database `eval/ecommerce.db` dengan tabel, misalnya:
   - `pelanggan(id_pelanggan, nama, kota, tanggal_daftar)`
   - `barang(id_barang, nama_barang, kategori, harga)`
   - `transaksi(id_transaksi, id_pelanggan, id_barang, jumlah, total_harga, tanggal)`
-- [ ] Isi dengan data realistis: nama dan kota Indonesia, harga dalam rupiah, ±50 pelanggan, ±30 barang, ±300 transaksi. Library `Faker` dengan locale `id_ID` sangat membantu.
-- [ ] Tulis **30–50 soal manual** di `eval/indo_questions.jsonl`, lengkap dengan SQL gold-nya. Campur tingkat kesulitannya:
+- [x] Isi dengan data realistis: nama dan kota Indonesia, harga dalam rupiah, ±50 pelanggan, ±30 barang, ±300 transaksi. Library `Faker` dengan locale `id_ID` sangat membantu.
+- [x] Tulis **30–50 soal manual** di `eval/indo_questions.jsonl`, lengkap dengan SQL gold-nya. Campur tingkat kesulitannya:
   - mudah: *"Ada berapa pelanggan dari Surabaya?"*
   - sedang: *"Barang apa yang paling mahal di kategori Elektronik?"*
   - sulit (JOIN + GROUP BY): *"Siapa 5 pelanggan dengan total belanja terbesar?"*
-- [ ] Evaluasi baseline vs fine-tuned pada soal ini memakai **database asli ini** (bukan data dummy).
+- [x] Evaluasi baseline vs fine-tuned (v1) pada soal ini memakai **database asli ini** (bukan data dummy).
 - [ ] Catatan: dataset latih berbahasa Inggris. Kalau model lemah pada pertanyaan berbahasa Indonesia, opsi perbaikannya adalah menambahkan beberapa ratus data latih yang pertanyaannya diterjemahkan ke Bahasa Indonesia, lalu latih ulang. Ini peningkatan yang bagus untuk diceritakan di laporan.
+
+> 📝 **Hasil Fase 7 (sementara):** `eval/ecommerce.db` (60 pelanggan, 30 barang, 400 transaksi; `python src/ecommerce_db.py`) dan 40 soal (14 mudah / 13 sedang / 13 sulit) **dalam bahasa Indonesia dan Inggris** (`scripts/build_indo_questions.py`). Evaluasi: `python scripts/eval_ecommerce.py ollama --model <model> --name <nama>`.
+>
+> | Model (Ollama Q4_K_M) | EX Indonesia | EX Inggris |
+> |---|---|---|
+> | `qwen2.5:1.5b` (dasar) | 65,0% | 75,0% |
+> | `chat2sql` (QLoRA v1) | **22,5%** | **25,0%** |
+>
+> ⚠️ **Temuan penting:** model v1 hampir selalu meng-JOIN **semua** tabel dan memakai **semua** kolom di skema. Penyebabnya: di sql-create-context, skema hanya berisi tabel/kolom yang dipakai jawabannya (100% soal multi-tabel memakai semua tabelnya; 99,6% kolom skema dipakai). Model belajar jalan pintas "pakai semua yang ada di skema". **Perbaikan:** latih ulang dengan data v2 yang diberi tabel/kolom pengecoh (`scripts/augment_schema.py` → `train_v2.jsonl`, `val_v2.jsonl`, `test_noisy.jsonl`).
 
 **Selesai jika:** ada angka EX untuk soal bahasa Indonesia dan beberapa contoh sukses dan gagal yang terdokumentasi.
 
@@ -315,26 +324,35 @@ Isi modul (`src/execution_evaluator.py`):
 
 **Tujuan:** model bisa dijalankan dengan `ollama run chat2sql`.
 
-- [ ] **Gabungkan (merge) adapter ke model dasar.** Muat model dasar dalam **fp16** (bukan 4-bit), muat adapter, panggil `model.merge_and_unload()`, lalu `save_pretrained("merged/")` beserta tokenizer-nya.
-- [ ] **Konversi ke GGUF** dengan llama.cpp:
+- [x] **Gabungkan (merge) adapter ke model dasar.** Muat model dasar dalam **fp16** (bukan 4-bit), muat adapter, panggil `model.merge_and_unload()`, lalu `save_pretrained("merged/")` beserta tokenizer-nya.
+- [x] **Konversi ke GGUF** dengan llama.cpp:
   ```bash
   git clone https://github.com/ggml-org/llama.cpp
   pip install -r llama.cpp/requirements.txt
   python llama.cpp/convert_hf_to_gguf.py merged/ --outfile chat2sql-f16.gguf --outtype f16
   ```
-- [ ] **Quantize** ke Q4_K_M supaya kecil dan cepat (±1 GB). Ini membutuhkan `llama-quantize` dari hasil build llama.cpp:
+- [x] **Quantize** ke Q4_K_M supaya kecil dan cepat (±1 GB). *Yang dipakai:* Ollama melakukan quantize sendiri lewat `ollama create chat2sql -q q4_K_M`, jadi llama.cpp tidak perlu di-compile. Alternatif dengan llama.cpp:
   ```bash
   ./llama.cpp/build/bin/llama-quantize chat2sql-f16.gguf models/chat2sql-q4_k_m.gguf Q4_K_M
   ```
-- [ ] Buat `models/Modelfile`:
+- [x] Buat `models/Modelfile`:
   - `FROM ./chat2sql-q4_k_m.gguf`
   - `TEMPLATE` dengan format chat Qwen (`<|im_start|>...<|im_end|>`). Bisa disalin dari `ollama show qwen2.5:1.5b --modelfile`.
   - `SYSTEM` yang **sama persis** dengan `SYSTEM` di `src/prompt.py`
   - `PARAMETER temperature 0` dan `PARAMETER stop "<|im_end|>"`
-- [ ] `ollama create chat2sql -f models/Modelfile`, lalu tes dengan `ollama run chat2sql`.
-- [ ] **Evaluasi ulang versi GGUF** pada 200 soal test lewat Ollama. Quantization sedikit menurunkan akurasi; pastikan penurunannya kecil (< 2–3 poin).
+- [x] `ollama create chat2sql -f models/Modelfile`, lalu tes dengan `ollama run chat2sql`.
+- [x] **Evaluasi ulang versi GGUF** pada 200 soal test lewat Ollama. Quantization sedikit menurunkan akurasi; pastikan penurunannya kecil (< 2–3 poin).
 
-**Selesai jika:** `ollama run chat2sql` menjawab dengan SQL yang benar dan EX versi GGUF mendekati versi Colab.
+> 📝 **Hasil Fase 8:**
+> ```bash
+> python scripts/merge_adapter.py --adapter IlkhamAbdillah/qwen2.5-1.5b-chat2sql-lora   # → models/merged (±15 detik)
+> python llama.cpp/convert_hf_to_gguf.py models/merged --outfile models/chat2sql-f16.gguf --outtype f16
+> python scripts/make_modelfile.py                         # SYSTEM diambil dari src/prompt.py
+> ollama create chat2sql -q q4_K_M -f models/Modelfile     # Ollama yang meng-quantize ke Q4_K_M
+> ```
+> File GGUF final disalin dari penyimpanan Ollama ke `models/chat2sql-q4_k_m.gguf` (986 MB). Model berjalan **100% di GPU** (Intel Arc, lewat Ollama di Windows). Evaluasi 1.000 soal test: Syntax 98,5% · EM 72,8% · **EX 81,9%** (versi HF Colab: 80,8%), jadi quantization **tidak** menurunkan akurasi. Rata-rata 1,2 detik per soal.
+
+**Selesai jika:** `ollama run chat2sql` menjawab dengan SQL yang benar dan EX versi GGUF mendekati versi Colab. ✅
 
 ---
 

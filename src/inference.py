@@ -9,6 +9,7 @@ Dipakai di:
 from __future__ import annotations
 
 import re
+import time
 
 import requests
 
@@ -60,19 +61,26 @@ def generate_sql(
     model: str = "qwen2.5:1.5b",
     timeout: float = 120,
 ) -> tuple[str, str]:
-    """Minta model membuat SQL. Return (sql_bersih, output_mentah)."""
-    resp = requests.post(
-        OLLAMA_URL,
-        json={
-            "model": model,
-            "messages": build_messages(schema, question),
-            "stream": False,
-            # temperature 0 → jawaban konsisten (tidak acak)
-            # num_predict    → batasi panjang jawaban supaya model tidak "ngoceh"
-            "options": {"temperature": 0, "num_predict": 256},
-        },
-        timeout=timeout,
-    )
-    resp.raise_for_status()
+    """Minta model membuat SQL. Return (sql_bersih, output_mentah).
+
+    Kalau server Ollama sesekali error (misalnya 500), dicoba ulang sampai 3 kali.
+    """
+    payload = {
+        "model": model,
+        "messages": build_messages(schema, question),
+        "stream": False,
+        # temperature 0 → jawaban konsisten (tidak acak)
+        # num_predict    → batasi panjang jawaban supaya model tidak "ngoceh"
+        "options": {"temperature": 0, "num_predict": 256},
+    }
+    for attempt in range(3):
+        try:
+            resp = requests.post(OLLAMA_URL, json=payload, timeout=timeout)
+            resp.raise_for_status()
+            break
+        except (requests.HTTPError, requests.ConnectionError):
+            if attempt == 2:
+                raise
+            time.sleep(2 * (attempt + 1))
     raw = resp.json()["message"]["content"]
     return extract_sql(raw), raw
