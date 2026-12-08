@@ -97,6 +97,14 @@ def test_results_match_order():
     assert not results_match([(1,), (1,)], [(1,)], ordered=False)  # jumlah baris beda
 
 
+def test_results_match_column_order_ignored():
+    gold = [(3, "F"), (5, "M")]          # SELECT COUNT(*), gender
+    pred = [("M", 5), ("F", 3)]          # SELECT gender, COUNT(*)
+    assert results_match(gold, pred, ordered=False)
+    assert not results_match(gold, [("M", 3), ("F", 5)], ordered=False)
+    assert not results_match([(1, 2)], [(1,)], ordered=False)     # jumlah kolom beda
+
+
 CTX = "CREATE TABLE head (name VARCHAR, age INTEGER)"
 GOLD = "SELECT COUNT(*) FROM head WHERE age > 56"
 

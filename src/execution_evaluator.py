@@ -23,6 +23,7 @@ import sqlite3
 import time
 from collections import Counter
 from dataclasses import dataclass, field
+from itertools import permutations
 
 from data_utils import merge_schema
 
@@ -288,11 +289,24 @@ def results_match(gold_rows: list[tuple], pred_rows: list[tuple], ordered: bool)
 
     - ordered=False: urutan baris diabaikan (dibandingkan sebagai multiset).
     - ordered=True : urutan harus sama (query gold memakai ORDER BY).
-    Urutan KOLOM selalu harus sama.
+    Urutan KOLOM boleh berbeda: `SELECT gender, COUNT(*)` dianggap sama
+    dengan `SELECT COUNT(*), gender` (cara yang sama dipakai evaluator
+    resmi Spider). Jumlah kolom tetap harus sama.
     """
     g = [tuple(_normalize_value(v) for v in r) for r in gold_rows]
     p = [tuple(_normalize_value(v) for v in r) for r in pred_rows]
-    return g == p if ordered else Counter(g) == Counter(p)
+    if len(g) != len(p):
+        return False
+    same = (lambda a, b: a == b) if ordered else (lambda a, b: Counter(a) == Counter(b))
+    if same(g, p):
+        return True
+    n_cols = len(g[0]) if g else 0
+    if not p or len(p[0]) != n_cols or n_cols > 6:
+        return False
+    for perm in permutations(range(n_cols)):
+        if same(g, [tuple(r[i] for i in perm) for r in p]):
+            return True
+    return False
 
 
 def _has_top_level_order_by(sql: str) -> bool:

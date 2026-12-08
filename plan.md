@@ -90,11 +90,14 @@ chat2sql/
 │   ├── prompt.py                   ← SATU template prompt, dipakai di mana-mana
 │   ├── data_utils.py               ← fungsi pembersih data (merge_schema, dll.)
 │   ├── execution_evaluator.py      ← sandbox, guardrail, dan metrik
+│   ├── inference.py                ← panggil Ollama + extract_sql()
+│   ├── error_analysis.py           ← mengelompokkan jenis kesalahan
 │   └── ecommerce_db.py             ← membuat database e-commerce Indonesia
 ├── tests/
 │   └── test_execution_evaluator.py ← unit test (jalankan: pytest -q)
 ├── scripts/
-│   └── sanity_check_evaluator.py   ← uji alat ukur (fase 3.4)
+│   ├── sanity_check_evaluator.py   ← uji alat ukur (fase 3.4)
+│   └── generate_predictions.py     ← prediksi via Ollama, bisa di-resume (fase 4 & 8)
 ├── eval/
 │   ├── indo_questions.jsonl        ← soal uji bahasa Indonesia (fase 7)
 │   └── results/                    ← hasil evaluasi (csv/json)
@@ -214,10 +217,13 @@ Isi modul (`src/execution_evaluator.py`):
 
 **Tujuan:** punya angka pembanding. Tanpa baseline, kamu tidak bisa membuktikan fine-tuning berhasil.
 
-- [ ] Di `notebooks/02_baseline.ipynb`, generate SQL untuk ±200–300 soal dari `test.jsonl` memakai model **dasar** `qwen2.5:1.5b` lewat Ollama API (`http://localhost:11434/api/chat`), dengan prompt dari `src/prompt.py`. Gunakan `temperature: 0` supaya hasilnya konsisten.
-- [ ] Bersihkan output: model dasar sering membungkus jawaban dengan ```` ```sql ... ``` ```` atau menambahkan penjelasan. Buat fungsi `extract_sql()`.
-- [ ] Jalankan evaluator dan simpan hasilnya ke `eval/results/baseline.json`.
-- [ ] Catat 10 contoh salah dan pola kesalahannya.
+- [x] Di `notebooks/02_baseline.ipynb`, generate SQL untuk ±200–300 soal dari `test.jsonl` memakai model **dasar** `qwen2.5:1.5b` lewat Ollama API (`http://localhost:11434/api/chat`), dengan prompt dari `src/prompt.py`. Gunakan `temperature: 0` supaya hasilnya konsisten.
+- [x] Bersihkan output: model dasar sering membungkus jawaban dengan ```` ```sql ... ``` ```` atau menambahkan penjelasan. Buat fungsi `extract_sql()`.
+- [x] Jalankan evaluator dan simpan hasilnya ke `eval/results/baseline.json`.
+- [x] Catat 10 contoh salah dan pola kesalahannya.
+
+> 📝 **Hasil Fase 4 (sudah dikerjakan):** baseline `qwen2.5:1.5b` (Ollama Q4_K_M) pada **1.000** soal test: Syntax 94,1% · EM 50,0% · **EX 60,4%** (simple 72,4%, aggregate 48,2%, group_by 65,9%, nested 60,0%, **join 24,5%**, **set_op 24,2%**), rata-rata 1,2 detik per soal. 99% jawaban dibungkus ```sql. Kesalahan terbanyak: fungsi agregasi, nilai teks di WHERE, kolom SELECT, dan konvensi huruf besar/kecil. Prediksi dibuat dengan `scripts/generate_predictions.py`, kesalahan dikelompokkan oleh `src/error_analysis.py`. Evaluator juga diubah supaya urutan kolom tidak dipermasalahkan (seperti evaluator resmi Spider).
+
 
 **Selesai jika:** ada tabel angka baseline (Syntax, EM, EX).
 
@@ -262,13 +268,15 @@ Isi modul (`src/execution_evaluator.py`):
 ## Fase 6: Evaluasi Model Hasil Fine-Tuning (±3–4 jam)
 
 - [ ] Di Colab, muat model dasar dan adapter, lalu generate SQL untuk **soal test yang sama persis** dengan baseline (`do_sample=False`, `max_new_tokens=128`).
+- [ ] Di Colab juga, generate SQL dengan model dasar `Qwen/Qwen2.5-1.5B-Instruct` **tanpa adapter** (versi Hugging Face, fp16). Baseline Ollama di Fase 4 memakai versi yang sudah di-quantize ke Q4_K_M, jadi untuk perbandingan yang adil keduanya harus dijalankan dengan cara yang sama. Perbandingan Ollama vs Ollama (`qwen2.5:1.5b` vs `chat2sql`, sama-sama Q4_K_M) dilakukan di Fase 8.
 - [ ] Jalankan `execution_evaluator.py` (upload ke Colab, atau simpan prediksi lalu evaluasi di lokal).
 - [ ] Buat tabel perbandingan:
 
   | Model | Syntax Validity | Exact Match | Execution Accuracy |
   |---|---|---|---|
-  | Qwen2.5-1.5B (baseline) | ? | ? | ? |
-  | Qwen2.5-1.5B + QLoRA | ? | ? | ? |
+  | Qwen2.5-1.5B-Instruct, Ollama Q4_K_M (Fase 4) | 94,1% | 50,0% | 60,4% |
+  | Qwen2.5-1.5B-Instruct, HF fp16 (baseline Colab) | ? | ? | ? |
+  | Qwen2.5-1.5B-Instruct + QLoRA, HF (Colab) | ? | ? | ? |
 
 - [ ] **Analisis kesalahan**: kelompokkan kegagalan per kategori (JOIN salah, agregasi salah, kolom salah, nilai WHERE salah). Hitung juga EX terpisah untuk soal yang ada JOIN dan yang tidak.
 - [ ] Kalau hasil belum memuaskan, ubah **satu** hal saja lalu latih ulang (misalnya epoch 1 → 2, atau tambah porsi data JOIN). Catat setiap eksperimen.

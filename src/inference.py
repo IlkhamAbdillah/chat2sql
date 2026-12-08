@@ -1,0 +1,78 @@
+"""Memanggil model lewat Ollama dan merapikan output-nya menjadi SQL murni.
+
+Dipakai di:
+  - Fase 4  : baseline (model dasar qwen2.5:1.5b)
+  - Fase 8  : evaluasi ulang model GGUF (chat2sql)
+  - Fase 9  : demo Gradio
+"""
+
+from __future__ import annotations
+
+import re
+
+import requests
+
+from prompt import build_messages
+
+OLLAMA_URL = "http://localhost:11434/api/chat"
+
+
+def extract_sql(text: str) -> str:
+    """Ambil query SQL dari output model.
+
+    Model sering menulis lebih dari sekadar SQL, misalnya:
+        ```sql
+        SELECT ...;
+        ```
+        This query selects ...
+    Fungsi ini mengambil SQL-nya saja.
+    """
+    t = text.strip()
+
+    # 1) Jika ada blok kode ```...```, ambil isi blok pertama
+    m = re.search(r"```(?:sql|sqlite)?\s*\n?(.*?)```", t, re.S | re.I)
+    if m:
+        t = m.group(1).strip()
+
+    # 2) Mulai dari kata SELECT/WITH pertama (buang "Here is the query:" dsb.)
+    #    Prioritas: di awal baris → huruf besar → apa saja (supaya kata "select"
+    #    di kalimat penjelasan tidak ikut terambil)
+    m = (re.search(r"^\s*(SELECT|WITH)\b", t, re.I | re.M)
+         or re.search(r"\b(SELECT|WITH)\b", t)
+         or re.search(r"\b(SELECT|WITH)\b", t, re.I))
+    if m:
+        t = t[m.start():]
+
+    # 3) Berhenti di titik koma pertama (di luar teks '...') atau baris kosong
+    out, in_str = [], False
+    for i, ch in enumerate(t):
+        if ch == "'":
+            in_str = not in_str
+        if not in_str and (ch == ";" or t.startswith("\n\n", i)):
+            break
+        out.append(ch)
+    return re.sub(r"\s+", " ", "".join(out)).strip()
+
+
+def generate_sql(
+    schema: str,
+    question: str,
+    model: str = "qwen2.5:1.5b",
+    timeout: float = 120,
+) -> tuple[str, str]:
+    """Minta model membuat SQL. Return (sql_bersih, output_mentah)."""
+    resp = requests.post(
+        OLLAMA_URL,
+        json={
+            "model": model,
+            "messages": build_messages(schema, question),
+            "stream": False,
+            # temperature 0 → jawaban konsisten (tidak acak)
+            # num_predict    → batasi panjang jawaban supaya model tidak "ngoceh"
+            "options": {"temperature": 0, "num_predict": 256},
+        },
+        timeout=timeout,
+    )
+    resp.raise_for_status()
+    raw = resp.json()["message"]["content"]
+    return extract_sql(raw), raw
