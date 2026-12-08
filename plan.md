@@ -327,6 +327,23 @@ Isi modul (`src/execution_evaluator.py`):
 > v2 jauh lebih tahan terhadap skema yang "ramai" (test_noisy: dasar 33,4% → v2 73,2%), dengan biaya kecil di test biasa (80,8% → 77,9%). Di e-commerce, hasilnya naik dari 22,5% ke 45%, tetapi **masih kalah dari model dasar**.
 >
 > ⚠️ **Temuan kedua:** v2 menambahkan JOIN yang tidak perlu di **28 dari 56** soal satu tabel (model dasar: 12), misalnya "Ada berapa pelanggan di Jakarta?" → `JOIN transaksi`, sehingga yang terhitung adalah jumlah transaksi. Penyebabnya: di v2, tabel pengecoh hampir tidak pernah berbagi kolom kunci `xxx_id` dengan tabel yang dipakai (135 contoh), sedangkan contoh JOIN asli selalu berbagi kunci. Model belajar "ada kunci yang sama → JOIN". Di database nyata, semua tabel saling terhubung lewat kunci. **Perbaikan:** data v3 (`python scripts/augment_schema.py --version v3` → `train_v3.jsonl`, `val_v3.jsonl`) yang menambahkan tabel pengecoh *terhubung*: tabel itu berbagi kolom kunci, tetapi tidak dipakai jawabannya (5.796 contoh). Panjang maksimum 422 token, jadi masih aman.
+>
+> **Hasil v3** (adapter `IlkhamAbdillah/qwen2.5-1.5b-chat2sql-lora-v3`, Ollama `chat2sql-v3`; semua angka di bawah dari Ollama Q4_K_M):
+>
+> | Model | test.jsonl EX | test_noisy EX | E-commerce EX ID | E-commerce EX EN | JOIN tidak perlu (dari 56) |
+> |---|---|---|---|---|---|
+> | dasar `qwen2.5:1.5b` | 60,4% | – | **65,0%** | **75,0%** | 12 |
+> | `chat2sql` (v1) | **81,9%** | – | 22,5% | 25,0% | – |
+> | `chat2sql-v2` | (HF 77,9%) | (HF 73,2%) | 45,0% | 57,5% | 28 |
+> | `chat2sql-v3` | 78,3% | **73,6%** | 52,5% | 70,0% | 18 |
+>
+> Setiap versi memperbaiki skema nyata (22,5 → 45 → 52,5%) dengan biaya kecil di benchmark (81,9 → 78,3%), tetapi model yang di-fine-tune **masih kalah dari model dasar di database e-commerce**. Sisa masalahnya:
+> - JOIN yang tidak perlu masih sedikit lebih banyak daripada model dasar (18 vs 12).
+> - Nilai teks ditulis dengan huruf kecil (`'E-wallet'`, `'Rumah tangga'`), warisan label WikiSQL yang banyak memakai huruf kecil.
+> - Angka bahasa Indonesia salah dibaca ("300 ribu" → `300`).
+> - Soal bahasa Indonesia ±17 poin lebih rendah daripada versi Inggrisnya, karena data latih seluruhnya berbahasa Inggris.
+>
+> **Pelajaran untuk laporan:** akurasi tinggi di benchmark (81,9%) tidak menjamin model bagus di database sungguhan. Dataset sql-create-context punya pola yang tidak realistis (skema minimal, satu tabel, nilai huruf kecil), dan fine-tuning membuat model mengikuti pola itu, sehingga sebagian kemampuan umum model dasar hilang.
 
 **Selesai jika:** ada angka EX untuk soal bahasa Indonesia dan beberapa contoh sukses dan gagal yang terdokumentasi.
 

@@ -8,6 +8,7 @@ __pycache__/
 models/*
 !models/Modelfile
 !models/Modelfile.v2
+!models/Modelfile.v3
 *.gguf
 *.safetensors
 merged/

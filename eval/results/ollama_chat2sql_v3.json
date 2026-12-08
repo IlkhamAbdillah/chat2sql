@@ -1,0 +1,16 @@
+{
+  "model": "chat2sql-v3 (Ollama Q4_K_M, GPU)",
+  "test_file": "test.jsonl",
+  "n": 1000,
+  "syntax_validity": 0.971,
+  "exact_match": 0.671,
+  "execution_accuracy": 0.783,
+  "ex_per_category": {
+    "set_op": 0.5758,
+    "group_by": 0.8049,
+    "join": 0.5566,
+    "nested": 0.75,
+    "simple": 0.8552,
+    "aggregate": 0.7186
+  }
+}
