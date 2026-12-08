@@ -1,0 +1,16 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+
+# Model & file besar (jangan masuk git)
+models/
+*.gguf
+*.safetensors
+merged/
+llama.cpp/
+
+# Hasil sementara
+*.db
+.env

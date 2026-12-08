@@ -1,0 +1,369 @@
+# Plan Proyek: Chat2SQL — Spesialis Text-to-SQL dengan Verifikasi Eksekusi
+
+> Dokumen ini adalah peta jalan dari nol sampai proyek selesai, ditulis untuk orang yang **baru pertama kali** membuat proyek AI.
+> Kerjakan fase demi fase secara berurutan. Centang `[x]` setiap langkah yang selesai.
+> Setiap fase punya bagian **"Selesai jika"**: jangan pindah ke fase berikutnya sebelum syarat itu terpenuhi.
+
+---
+
+## 0. Gambaran Besar (baca dulu)
+
+Tujuan proyek: pengguna mengetik pertanyaan seperti *"Berapa total transaksi bulan ini?"*, lalu model menghasilkan SQL yang **benar dan bisa dijalankan**, dan sistem menampilkan tabel hasilnya.
+
+Alurnya:
+
+```
+Pertanyaan + Skema tabel (CREATE TABLE ...)
+        │
+        ▼
+  Model Qwen2.5-1.5B (sudah di-fine-tune)
+        │
+        ▼
+  Query SQL ──► Guardrail (tolak DROP/DELETE/...) ──► SQLite ──► Tabel hasil
+```
+
+Pekerjaannya dibagi menjadi tiga bagian:
+
+1. **Data dan evaluasi**: menyiapkan data dan membuat "alat ukur" untuk menilai apakah SQL buatan model benar.
+2. **Melatih model** (fine-tuning): mengajari model kecil supaya pandai menulis SQL.
+3. **Produk**: mengemas model ke Ollama dan membuat aplikasi demo.
+
+### Kamus istilah singkat
+
+| Istilah | Arti sederhana |
+|---|---|
+| **LLM** | Model bahasa besar, yaitu AI yang menerima teks dan menghasilkan teks |
+| **Qwen2.5-1.5B-Instruct** | LLM kecil (1,5 miliar parameter) buatan Alibaba yang sudah bisa mengikuti instruksi. Inilah model dasar kita |
+| **Fine-tuning** | Melatih ulang model yang sudah ada dengan data khusus supaya ahli di satu tugas |
+| **LoRA** | Teknik fine-tuning hemat: bobot asli model tidak diubah, kita hanya melatih "tambalan" kecil yang disebut *adapter* |
+| **QLoRA** | LoRA yang model dasarnya dimuat dalam presisi 4-bit, sehingga muat di GPU kecil seperti T4 gratis di Colab |
+| **Adapter** | File hasil training LoRA (puluhan MB) yang ditempelkan ke model dasar |
+| **SFTTrainer** | Fungsi dari library TRL untuk *Supervised Fine-Tuning*, yaitu melatih model dengan pasangan input dan jawaban yang benar |
+| **Epoch** | Satu kali putaran model melihat seluruh data latih |
+| **Loss** | Angka "seberapa salah" model saat training. Harus turun seiring waktu |
+| **Train/test split** | Membagi data: sebagian untuk belajar, sebagian (yang tidak pernah dilihat model) untuk ujian |
+| **GGUF** | Format file model yang ringan untuk dijalankan di CPU (dipakai Ollama dan llama.cpp) |
+| **Quantization (Q4_K_M)** | Mengecilkan ukuran model dengan menurunkan presisi angka, sehingga lebih cepat dan hemat RAM |
+| **Ollama** | Aplikasi untuk menjalankan LLM secara lokal. Sudah terpasang di komputermu |
+| **Inference** | Memakai model untuk menghasilkan jawaban (bukan melatih) |
+
+---
+
+## 1. Kondisi Komputermu dan Strategi
+
+Hasil pengecekan mesin ini (WSL2):
+
+- Python 3.12, RAM 15 GB, disk lega, Ollama sudah terpasang ✅
+- **Tidak ada GPU NVIDIA yang terdeteksi** (`nvidia-smi` tidak ada) ❌
+
+Karena itu, strateginya:
+
+| Pekerjaan | Di mana |
+|---|---|
+| Eksplorasi data, split data, `execution_evaluator.py` | **Lokal** (CPU cukup) |
+| **Fine-tuning QLoRA** | **Google Colab** (GPU T4 gratis) |
+| Evaluasi model hasil training (generate ratusan query) | **Colab** (lebih cepat) |
+| Konversi ke GGUF | Colab atau lokal |
+| Menjalankan model via Ollama dan demo Gradio | **Lokal** (model 1,5B versi Q4 berjalan lancar di CPU) |
+
+> Kalau ternyata laptopmu punya GPU NVIDIA tetapi driver-nya belum terbaca di WSL, training bisa dilakukan lokal. Untuk pemula, Colab tetap lebih mudah.
+
+---
+
+## 2. Struktur Folder Target
+
+```
+chat2sql/
+├── plan.md                         ← dokumen ini
+├── README.md                       ← dibuat di akhir (fase 10)
+├── requirements.txt
+├── dataset/
+│   ├── sql_create_context_v4.json  ← data mentah (sudah ada)
+│   ├── train.jsonl                 ← 15.000 data latih (fase 2)
+│   └── test.jsonl                  ← ±1.000 data uji (fase 2)
+├── notebooks/
+│   ├── 01_eksplorasi_data.ipynb
+│   ├── 02_baseline.ipynb
+│   └── 03_finetune_qlora.ipynb     ← dijalankan di Colab
+├── src/
+│   ├── prompt.py                   ← SATU template prompt, dipakai di mana-mana
+│   ├── execution_evaluator.py      ← sandbox, guardrail, dan metrik
+│   └── ecommerce_db.py             ← membuat database e-commerce Indonesia
+├── eval/
+│   ├── indo_questions.jsonl        ← soal uji bahasa Indonesia (fase 7)
+│   └── results/                    ← hasil evaluasi (csv/json)
+├── models/
+│   ├── adapter/                    ← adapter LoRA hasil training
+│   ├── chat2sql-q4_k_m.gguf
+│   └── Modelfile                   ← konfigurasi Ollama
+├── app/
+│   └── app.py                      ← demo Gradio "Database Copilot"
+└── resources/                      ← deskripsi proyek (sudah ada)
+```
+
+---
+
+## Fase 1: Persiapan Lingkungan (±1 jam)
+
+**Tujuan:** semua alat siap dipakai.
+
+- [ ] Buat virtual environment supaya library proyek tidak bercampur dengan sistem:
+  ```bash
+  cd ~/learn/chat2sql
+  python3 -m venv .venv
+  source .venv/bin/activate
+  ```
+- [ ] Install library untuk pekerjaan lokal:
+  ```bash
+  pip install pandas jupyter sqlglot gradio requests tqdm
+  ```
+  (`sqlglot` membantu mem-parsing SQL; `gradio` untuk demo.)
+- [ ] `git init` lalu buat `.gitignore` berisi `.venv/`, `models/`, `*.gguf`. Commit pertama. Git ibarat *save game*: kalau rusak, bisa kembali ke versi sebelumnya.
+- [ ] Buat akun **Google Colab** (pakai akun Google) dan **Hugging Face** (huggingface.co). Di HF, buat *Access Token* dengan izin write: Settings → Access Tokens.
+- [ ] Tes Ollama: `ollama run qwen2.5:1.5b`, lalu ketik pertanyaan apa saja. Ini model **dasar**, nanti dipakai sebagai pembanding.
+
+**Selesai jika:** `.venv` aktif, `jupyter notebook` bisa dibuka, dan Ollama bisa menjawab.
+
+---
+
+## Fase 2: Memahami dan Menyiapkan Data (±3–4 jam)
+
+**Tujuan:** punya `train.jsonl` dan `test.jsonl` yang bersih dan tidak tumpang tindih.
+
+### 2.1 Eksplorasi (`notebooks/01_eksplorasi_data.ipynb`)
+- [ ] Muat JSON dengan pandas, lalu lihat 20 contoh acak. Pahami bentuk `question`, `context`, `answer`.
+- [ ] Hitung distribusinya: jumlah tabel per contoh, seberapa sering muncul JOIN, GROUP BY, COUNT, dan sebagainya. (Gambaran awal: hampir 98% hanya 1 tabel, JOIN hanya ±2,5%.)
+- [ ] Cari data "kotor": `answer` kosong, duplikat, atau SQL yang **gagal dijalankan** di SQLite. Buat tabel kosong dari `context`, jalankan `answer`, lalu catat yang error. Contoh yang error dibuang.
+
+### 2.2 Split data
+- [ ] **Sisihkan data uji DULU**: ambil ±1.000 contoh acak (`random_state=42` supaya bisa diulang) sebagai `test.jsonl`. Usahakan test set ikut memuat contoh JOIN/GROUP BY, misalnya dengan *stratified sampling*.
+- [ ] Dari sisanya, ambil **15.000** contoh untuk `train.jsonl`. Karena contoh sulit sangat sedikit, **ambil SEMUA contoh yang mengandung JOIN, GROUP BY, HAVING, INTERSECT, EXCEPT, atau UNION**, lalu isi sisanya dengan contoh acak.
+- [ ] Pastikan tidak ada pertanyaan yang muncul di train sekaligus test (cek irisan kolom `question`).
+
+> ⚠️ **Aturan emas machine learning:** data uji tidak boleh pernah dipakai untuk melatih. Kalau bocor, nilai evaluasi akan terlihat bagus padahal palsu.
+
+### 2.3 Template prompt (`src/prompt.py`)
+- [ ] Tulis **satu** fungsi pembuat prompt dan pakai yang SAMA di training, evaluasi, Modelfile Ollama, dan demo. Ketidakcocokan prompt adalah penyebab paling umum model "tiba-tiba bodoh" setelah di-deploy. Contoh:
+  ```python
+  SYSTEM = "You are a SQL expert. Given the database schema, write one SQLite query that answers the question. Output only the SQL."
+
+  def build_messages(schema: str, question: str, answer: str | None = None):
+      msgs = [
+          {"role": "system", "content": SYSTEM},
+          {"role": "user", "content": f"Schema:\n{schema}\n\nQuestion: {question}"},
+      ]
+      if answer is not None:
+          msgs.append({"role": "assistant", "content": answer})
+      return msgs
+  ```
+
+**Selesai jika:** `train.jsonl` (15.000 baris) dan `test.jsonl` (±1.000 baris) sudah ada, tanpa irisan, dan semua `answer`-nya valid di SQLite.
+
+---
+
+## Fase 3: Membuat `execution_evaluator.py` (±1–2 hari, bagian terpenting)
+
+**Tujuan:** alat ukur otomatis untuk menilai SQL. Dibuat **sebelum** training supaya kita bisa mengukur model dasar dan model hasil training dengan cara yang sama.
+
+Isi modul (`src/execution_evaluator.py`):
+
+### 3.1 Guardrail read-only
+- [ ] Fungsi `is_safe(sql) -> bool` yang menolak `DROP`, `DELETE`, `UPDATE`, `ALTER`, `INSERT`, `CREATE`, `REPLACE`, `ATTACH`, `PRAGMA`, dan lain-lain.
+- [ ] Hanya izinkan **satu** statement yang diawali `SELECT` atau `WITH`. Tolak query yang mengandung `;` di tengah, karena bisa menyelundupkan perintah kedua.
+- [ ] Lapisan pengaman kedua: buka SQLite dalam mode **read-only** (`file:...?mode=ro` dengan `uri=True`), atau gunakan `conn.set_authorizer(...)`. Jadi seandainya filter teks kebobolan, database tetap aman.
+- [ ] Buat unit test kecil, misalnya `assert not is_safe("SELECT 1; DROP TABLE x")`.
+
+### 3.2 Sandbox SQLite in-memory dengan data dummy
+- [ ] `build_sandbox(context: str) -> sqlite3.Connection`: buat `sqlite3.connect(":memory:")` lalu jalankan semua `CREATE TABLE` dari `context`.
+- [ ] Isi tiap tabel dengan ±20–30 baris data dummy. **Triknya:** ambil nilai literal dari query gold (misalnya `"june 22"`, `5`, `"Alberta"`) dan masukkan ke kolom yang sesuai. Tanpa trik ini, query gold dan prediksi sama-sama menghasilkan tabel kosong, sehingga query yang salah pun dianggap "benar".
+- [ ] Campur nilai literal itu dengan nilai acak (angka dan teks) supaya ada baris yang cocok dan ada yang tidak.
+- [ ] *(Opsional, sangat dianjurkan)* Jalankan perbandingan di **3 database acak berbeda**, dan nilai benar hanya jika hasilnya cocok di semuanya. Cara ini mengurangi kebetulan "benar".
+
+### 3.3 Tiga metrik
+- [ ] **Syntax Validity:** query prediksi bisa dieksekusi tanpa error, yaitu tidak ada `sqlite3.Error`.
+- [ ] **Exact Match (EM):** bandingkan string setelah dinormalisasi: huruf kecil semua, spasi ganda dirapikan, `"` diseragamkan dengan `'`, dan `;` di akhir dihapus.
+- [ ] **Execution Accuracy (EX):** jalankan query gold dan prediksi, lalu bandingkan hasilnya sebagai *multiset* (pakai `collections.Counter` dari tuple baris). Urutan baris boleh beda, **kecuali** query gold memakai `ORDER BY`. Bulatkan angka float, misalnya `round(x, 4)`.
+- [ ] Beri **timeout** eksekusi (misalnya lewat `conn.set_progress_handler`) supaya query yang berjalan tanpa henti tidak membuat program macet.
+- [ ] Fungsi utama: `evaluate(records) -> dict` yang mengembalikan persentase ketiga metrik, plus daftar contoh yang gagal untuk dianalisis.
+
+### 3.4 Uji alat ukurnya sendiri (*sanity check*)
+- [ ] Evaluasi **gold vs gold** di test set. Hasilnya harus mendekati **100%** untuk ketiga metrik. Kalau tidak, ada bug di evaluator.
+- [ ] Evaluasi **gold vs query yang sengaja dirusak** (misalnya ganti `MAX` jadi `MIN`, atau hapus `WHERE`). EX harus turun. Kalau tetap tinggi, data dummy-mu kurang bervariasi.
+
+**Selesai jika:** gold vs gold memberi ±100%, query rusak terdeteksi, dan guardrail lolos unit test.
+
+---
+
+## Fase 4: Baseline, Mengukur Model Sebelum Dilatih (±2–3 jam)
+
+**Tujuan:** punya angka pembanding. Tanpa baseline, kamu tidak bisa membuktikan fine-tuning berhasil.
+
+- [ ] Di `notebooks/02_baseline.ipynb`, generate SQL untuk ±200–300 soal dari `test.jsonl` memakai model **dasar** `qwen2.5:1.5b` lewat Ollama API (`http://localhost:11434/api/chat`), dengan prompt dari `src/prompt.py`. Gunakan `temperature: 0` supaya hasilnya konsisten.
+- [ ] Bersihkan output: model dasar sering membungkus jawaban dengan ```` ```sql ... ``` ```` atau menambahkan penjelasan. Buat fungsi `extract_sql()`.
+- [ ] Jalankan evaluator dan simpan hasilnya ke `eval/results/baseline.json`.
+- [ ] Catat 10 contoh salah dan pola kesalahannya.
+
+**Selesai jika:** ada tabel angka baseline (Syntax, EM, EX).
+
+---
+
+## Fase 5: Fine-Tuning QLoRA di Colab (±1 hari, termasuk belajar)
+
+**Tujuan:** menghasilkan adapter LoRA yang membuat model jauh lebih akurat.
+
+### 5.1 Persiapan Colab
+- [ ] Buka Colab → Runtime → Change runtime type → **T4 GPU**.
+- [ ] Upload `train.jsonl`, `test.jsonl`, dan `prompt.py` ke Google Drive, lalu *mount* Drive di notebook. Simpan semua output ke Drive, karena **Colab menghapus file saat sesi putus**.
+- [ ] Install: `pip install -U transformers trl peft bitsandbytes accelerate datasets`
+
+### 5.2 Langkah di `notebooks/03_finetune_qlora.ipynb`
+- [ ] Muat tokenizer dan model `Qwen/Qwen2.5-1.5B-Instruct` dengan `BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_quant_type="nf4", bnb_4bit_compute_dtype=torch.float16)`. Ini bagian "Q" dari QLoRA.
+- [ ] Ubah data menjadi format `messages` memakai `build_messages(...)`.
+- [ ] Konfigurasi LoRA (`peft.LoraConfig`), titik awal yang aman:
+  - `r=16`, `lora_alpha=32`, `lora_dropout=0.05`
+  - `target_modules=["q_proj","k_proj","v_proj","o_proj","gate_proj","up_proj","down_proj"]`
+- [ ] Konfigurasi training (`trl.SFTConfig`), titik awal:
+  - `num_train_epochs=1` (cukup untuk 15k data; coba 2 jika masih kurang)
+  - `per_device_train_batch_size=8`, `gradient_accumulation_steps=2`
+  - `learning_rate=2e-4`, `lr_scheduler_type="cosine"`, `warmup_ratio=0.03`
+  - `max_length=512` (data kita pendek)
+  - `fp16=True` (T4 **tidak** mendukung bf16)
+  - `logging_steps=20`, `save_steps=200`, `output_dir` di Google Drive
+  - Hitung loss **hanya pada jawaban**, bukan pada prompt (opsi `assistant_only_loss` / `completion_only_loss` di TRL versi terbaru). Model jadi fokus belajar menulis SQL.
+- [ ] **Uji kecil dulu**: latih dengan 200 data dan `max_steps=20`. Pastikan tidak error dan loss turun. Baru setelah itu jalankan training penuh (perkiraan ±1–2 jam di T4).
+- [ ] Simpan adapter (`trainer.save_model(...)`) ke Drive. *(Opsional)* Upload juga ke Hugging Face Hub sebagai cadangan.
+
+### 5.3 Cara membaca hasil training
+- Loss biasanya turun cepat di awal, lalu melandai. Itu normal.
+- Loss tidak turun sama sekali? Kemungkinan learning rate terlalu kecil atau format data salah.
+- Loss menjadi `nan`? Learning rate terlalu besar; coba `1e-4`.
+- Error `CUDA out of memory`? Kecilkan batch size menjadi 4 dan naikkan `gradient_accumulation_steps` menjadi 4.
+
+**Selesai jika:** folder adapter tersimpan di Drive dan grafik loss menurun.
+
+---
+
+## Fase 6: Evaluasi Model Hasil Fine-Tuning (±3–4 jam)
+
+- [ ] Di Colab, muat model dasar dan adapter, lalu generate SQL untuk **soal test yang sama persis** dengan baseline (`do_sample=False`, `max_new_tokens=128`).
+- [ ] Jalankan `execution_evaluator.py` (upload ke Colab, atau simpan prediksi lalu evaluasi di lokal).
+- [ ] Buat tabel perbandingan:
+
+  | Model | Syntax Validity | Exact Match | Execution Accuracy |
+  |---|---|---|---|
+  | Qwen2.5-1.5B (baseline) | ? | ? | ? |
+  | Qwen2.5-1.5B + QLoRA | ? | ? | ? |
+
+- [ ] **Analisis kesalahan**: kelompokkan kegagalan per kategori (JOIN salah, agregasi salah, kolom salah, nilai WHERE salah). Hitung juga EX terpisah untuk soal yang ada JOIN dan yang tidak.
+- [ ] Kalau hasil belum memuaskan, ubah **satu** hal saja lalu latih ulang (misalnya epoch 1 → 2, atau tambah porsi data JOIN). Catat setiap eksperimen.
+
+**Selesai jika:** EX model fine-tuned jelas lebih tinggi dari baseline dan tabel perbandingan tersimpan di `eval/results/`.
+
+---
+
+## Fase 7: Studi Kasus Skema Bisnis Indonesia (±1 hari)
+
+**Tujuan:** menguji model di skema "dunia nyata" yang tidak pernah dilihatnya.
+
+- [ ] Di `src/ecommerce_db.py`, buat database `eval/ecommerce.db` dengan tabel, misalnya:
+  - `pelanggan(id_pelanggan, nama, kota, tanggal_daftar)`
+  - `barang(id_barang, nama_barang, kategori, harga)`
+  - `transaksi(id_transaksi, id_pelanggan, id_barang, jumlah, total_harga, tanggal)`
+- [ ] Isi dengan data realistis: nama dan kota Indonesia, harga dalam rupiah, ±50 pelanggan, ±30 barang, ±300 transaksi. Library `Faker` dengan locale `id_ID` sangat membantu.
+- [ ] Tulis **30–50 soal manual** di `eval/indo_questions.jsonl`, lengkap dengan SQL gold-nya. Campur tingkat kesulitannya:
+  - mudah: *"Ada berapa pelanggan dari Surabaya?"*
+  - sedang: *"Barang apa yang paling mahal di kategori Elektronik?"*
+  - sulit (JOIN + GROUP BY): *"Siapa 5 pelanggan dengan total belanja terbesar?"*
+- [ ] Evaluasi baseline vs fine-tuned pada soal ini memakai **database asli ini** (bukan data dummy).
+- [ ] Catatan: dataset latih berbahasa Inggris. Kalau model lemah pada pertanyaan berbahasa Indonesia, opsi perbaikannya adalah menambahkan beberapa ratus data latih yang pertanyaannya diterjemahkan ke Bahasa Indonesia, lalu latih ulang. Ini peningkatan yang bagus untuk diceritakan di laporan.
+
+**Selesai jika:** ada angka EX untuk soal bahasa Indonesia dan beberapa contoh sukses dan gagal yang terdokumentasi.
+
+---
+
+## Fase 8: Ekspor ke GGUF dan Ollama (±3–4 jam)
+
+**Tujuan:** model bisa dijalankan dengan `ollama run chat2sql`.
+
+- [ ] **Gabungkan (merge) adapter ke model dasar.** Muat model dasar dalam **fp16** (bukan 4-bit), muat adapter, panggil `model.merge_and_unload()`, lalu `save_pretrained("merged/")` beserta tokenizer-nya.
+- [ ] **Konversi ke GGUF** dengan llama.cpp:
+  ```bash
+  git clone https://github.com/ggml-org/llama.cpp
+  pip install -r llama.cpp/requirements.txt
+  python llama.cpp/convert_hf_to_gguf.py merged/ --outfile chat2sql-f16.gguf --outtype f16
+  ```
+- [ ] **Quantize** ke Q4_K_M supaya kecil dan cepat (±1 GB). Ini membutuhkan `llama-quantize` dari hasil build llama.cpp:
+  ```bash
+  ./llama.cpp/build/bin/llama-quantize chat2sql-f16.gguf models/chat2sql-q4_k_m.gguf Q4_K_M
+  ```
+- [ ] Buat `models/Modelfile`:
+  - `FROM ./chat2sql-q4_k_m.gguf`
+  - `TEMPLATE` dengan format chat Qwen (`<|im_start|>...<|im_end|>`). Bisa disalin dari `ollama show qwen2.5:1.5b --modelfile`.
+  - `SYSTEM` yang **sama persis** dengan `SYSTEM` di `src/prompt.py`
+  - `PARAMETER temperature 0` dan `PARAMETER stop "<|im_end|>"`
+- [ ] `ollama create chat2sql -f models/Modelfile`, lalu tes dengan `ollama run chat2sql`.
+- [ ] **Evaluasi ulang versi GGUF** pada 200 soal test lewat Ollama. Quantization sedikit menurunkan akurasi; pastikan penurunannya kecil (< 2–3 poin).
+
+**Selesai jika:** `ollama run chat2sql` menjawab dengan SQL yang benar dan EX versi GGUF mendekati versi Colab.
+
+---
+
+## Fase 9: Demo "Database Copilot" dengan Gradio (±1 hari)
+
+**Tujuan:** aplikasi web sederhana yang bisa ditunjukkan ke orang lain.
+
+Fitur minimal `app/app.py`:
+- [ ] Pilihan database: `ecommerce.db` (default), atau upload file `.db` sendiri.
+- [ ] Panel skema: tampilkan `CREATE TABLE` yang dibaca otomatis dari `sqlite_master`.
+- [ ] Kotak pertanyaan → panggil Ollama `chat2sql` → tampilkan **query SQL** (`gr.Code(language="sql")`).
+- [ ] Jalankan query lewat **guardrail dan koneksi read-only** dari `execution_evaluator.py`, lalu tampilkan **tabel hasil** (`gr.Dataframe`, batasi misalnya 100 baris).
+- [ ] Pesan error yang ramah: "Query ditolak karena bukan SELECT" atau "Query error: …".
+- [ ] Beberapa tombol contoh pertanyaan supaya demo cepat dicoba.
+- [ ] Jalankan dengan `python app/app.py`, lalu buka `http://localhost:7860`.
+
+**Selesai jika:** kamu bisa mengetik pertanyaan bahasa Indonesia dan melihat SQL serta tabel hasilnya.
+
+---
+
+## Fase 10: Dokumentasi dan Penutupan (±3–4 jam)
+
+- [ ] `README.md`: penjelasan proyek, cara instalasi, cara menjalankan demo, **tabel hasil evaluasi** (baseline vs fine-tuned vs GGUF, dataset uji dan soal Indonesia), contoh screenshot, dan keterbatasan.
+- [ ] `requirements.txt`: `pip freeze > requirements.txt` (versi lokal), dan catat library Colab terpisah.
+- [ ] Rapikan notebook supaya bisa dijalankan dari atas ke bawah tanpa error.
+- [ ] Centang checklist deliverables di bawah.
+
+### Checklist deliverables (dari deskripsi proyek)
+- [ ] Notebook QLoRA fine-tuning dan `execution_evaluator.py`
+- [ ] Model GGUF siap pakai via Ollama
+- [ ] Demo Gradio "Database Copilot" dengan query SQL dan pratinjau tabel hasil
+
+---
+
+## Fase 11 (Stretch Goal): SQL Percakapan Multi-turn
+
+Hanya dikerjakan jika semua fase di atas selesai.
+
+- [ ] Ubah demo menjadi `gr.Chatbot`. Simpan riwayat: pertanyaan sebelumnya dan **SQL sebelumnya**.
+- [ ] Untuk pertanyaan lanjutan, kirim prompt berisi skema, SQL sebelumnya, dan instruksi baru. Contoh: *"SQL sebelumnya: SELECT ... . Ubah agar: tampilkan hanya yang di atas 10 juta rupiah."*
+- [ ] Cara paling sederhana: andalkan kemampuan model apa adanya. Cara lebih kuat: buat ±1.000–2.000 data latih sintetis berformat "SQL lama + perintah ubah → SQL baru", lalu fine-tune ulang.
+- [ ] Buat 10–20 skenario uji percakapan dan nilai keberhasilannya.
+
+---
+
+## Ringkasan Jadwal (perkiraan untuk pemula, ±3–4 minggu santai)
+
+| Minggu | Fase |
+|---|---|
+| 1 | Fase 1–3: lingkungan, data, evaluator (fondasi) |
+| 2 | Fase 4–6: baseline, fine-tuning, evaluasi |
+| 3 | Fase 7–9: studi kasus Indonesia, GGUF dan Ollama, demo |
+| 4 | Fase 10–11: dokumentasi dan stretch goal |
+
+## Tips Umum
+
+1. **Mulai kecil, lalu perbesar.** Setiap langkah dicoba dulu dengan 10–100 data sebelum dijalankan pada seluruh data.
+2. **Satu sumber kebenaran untuk prompt** (`src/prompt.py`). Jangan menyalin-tempel prompt ke banyak tempat.
+3. **Simpan semua hasil** (prediksi, metrik) ke file, jangan hanya dicetak di layar.
+4. **Catat setiap eksperimen**: tanggal, pengaturan, dan hasil EX. Ini bahan cerita yang berharga di laporan akhir.
+5. **Kalau error, baca pesan error dari baris paling bawah.** Biasanya penyebab utamanya ada di situ.
+6. Kalau buntu, minta bantuan dengan menyebutkan fase dan langkahnya, misalnya *"bantu aku di Fase 3.2"*.
