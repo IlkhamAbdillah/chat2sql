@@ -235,7 +235,7 @@ Isi modul (`src/execution_evaluator.py`):
 
 ### 5.1 Persiapan Colab
 - [ ] Buka Colab → Runtime → Change runtime type → **T4 GPU**.
-- [ ] Upload `train.jsonl`, `test.jsonl`, dan `prompt.py` ke Google Drive, lalu *mount* Drive di notebook. Simpan semua output ke Drive, karena **Colab menghapus file saat sesi putus**.
+- [ ] Ekstrak `chat2sql_colab.zip` (berisi data, `src/`, dan notebook) lalu upload folder `chat2sql/` ke **MyDrive** di Google Drive, lalu *mount* Drive di notebook. Simpan semua output ke Drive, karena **Colab menghapus file saat sesi putus**.
 - [ ] Install: `pip install -U transformers trl peft bitsandbytes accelerate datasets`
 
 ### 5.2 Langkah di `notebooks/03_finetune_qlora.ipynb`
@@ -247,13 +247,15 @@ Isi modul (`src/execution_evaluator.py`):
 - [ ] Konfigurasi training (`trl.SFTConfig`), titik awal:
   - `num_train_epochs=1` (cukup untuk 15k data; coba 2 jika masih kurang)
   - `per_device_train_batch_size=8`, `gradient_accumulation_steps=2`
-  - `learning_rate=2e-4`, `lr_scheduler_type="cosine"`, `warmup_ratio=0.03`
+  - `learning_rate=2e-4`, `lr_scheduler_type="cosine"`, `warmup_steps=0.03` (di transformers 5, `warmup_ratio` sudah dihapus; angka < 1 dibaca sebagai rasio)
   - `max_length=512` (data kita pendek)
   - `fp16=True` (T4 **tidak** mendukung bf16)
   - `logging_steps=20`, `save_steps=200`, `output_dir` di Google Drive
-  - Hitung loss **hanya pada jawaban**, bukan pada prompt (opsi `assistant_only_loss` / `completion_only_loss` di TRL versi terbaru). Model jadi fokus belajar menulis SQL.
+  - Hitung loss **hanya pada jawaban**, bukan pada prompt (data berformat *prompt–completion* + `completion_only_loss=True`). Model jadi fokus belajar menulis SQL.
 - [ ] **Uji kecil dulu**: latih dengan 200 data dan `max_steps=20`. Pastikan tidak error dan loss turun. Baru setelah itu jalankan training penuh (perkiraan ±1–2 jam di T4).
 - [ ] Simpan adapter (`trainer.save_model(...)`) ke Drive. *(Opsional)* Upload juga ke Hugging Face Hub sebagai cadangan.
+
+> 📝 **Persiapan Fase 5 (sudah dikerjakan):** `notebooks/03_finetune_qlora.ipynb` sudah ditulis untuk versi terkunci `trl==1.19.0`, `transformers==5.27.0`, `peft==0.22.0`, `bitsandbytes==0.50.2`. Semua cell sudah diuji di CPU memakai model Qwen2 mini (`python scripts/test_notebook_03_cpu.py`, butuh venv berisi torch), kecuali bagian 4-bit/GPU yang hanya bisa jalan di Colab. Notebook dibuat ulang dengan `python scripts/build_notebook_03.py`, dan paket upload `chat2sql_colab.zip` ada di folder proyek. Data: rata-rata 107 token, maksimum 192, jadi `MAX_LENGTH=512` aman. Langkah yang tersisa (dikerjakan sendiri di Colab) belum dicentang.
 
 ### 5.3 Cara membaca hasil training
 - Loss biasanya turun cepat di awal, lalu melandai. Itu normal.
