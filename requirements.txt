@@ -5,3 +5,4 @@ gradio
 requests
 tqdm
 faker
+pytest

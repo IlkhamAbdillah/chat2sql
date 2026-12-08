@@ -1,0 +1,39 @@
+{
+  "gold_vs_gold": {
+    "n": 1000,
+    "syntax": 1.0,
+    "em": 1.0,
+    "ex": 1.0,
+    "gold_nonempty": 0.953
+  },
+  "corrupted": {
+    "MAX↔MIN": {
+      "n": 89,
+      "detected": 0.9213483146067416
+    },
+    "> ↔ <": {
+      "n": 166,
+      "detected": 0.9819277108433735
+    },
+    "hapus 1 kondisi": {
+      "n": 254,
+      "detected": 0.937007874015748
+    },
+    "ubah nilai teks": {
+      "n": 738,
+      "detected": 0.978319783197832
+    },
+    "SUM↔AVG": {
+      "n": 66,
+      "detected": 0.9696969696969697
+    },
+    "COUNT→COUNT DISTINCT": {
+      "n": 72,
+      "detected": 0.9305555555555556
+    },
+    "ASC↔DESC": {
+      "n": 36,
+      "detected": 0.9444444444444444
+    }
+  }
+}

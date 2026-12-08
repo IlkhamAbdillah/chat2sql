@@ -91,6 +91,10 @@ chat2sql/
 │   ├── data_utils.py               ← fungsi pembersih data (merge_schema, dll.)
 │   ├── execution_evaluator.py      ← sandbox, guardrail, dan metrik
 │   └── ecommerce_db.py             ← membuat database e-commerce Indonesia
+├── tests/
+│   └── test_execution_evaluator.py ← unit test (jalankan: pytest -q)
+├── scripts/
+│   └── sanity_check_evaluator.py   ← uji alat ukur (fase 3.4)
 ├── eval/
 │   ├── indo_questions.jsonl        ← soal uji bahasa Indonesia (fase 7)
 │   └── results/                    ← hasil evaluasi (csv/json)
@@ -121,7 +125,7 @@ chat2sql/
   ```
   (`sqlglot` membantu mem-parsing SQL; `gradio` untuk demo.)
 - [x] `git init` lalu buat `.gitignore` berisi `.venv/`, `models/`, `*.gguf`. Commit pertama. Git ibarat *save game*: kalau rusak, bisa kembali ke versi sebelumnya.
-- [ ] Buat akun **Google Colab** (pakai akun Google) dan **Hugging Face** (huggingface.co). Di HF, buat *Access Token* dengan izin write: Settings → Access Tokens.
+- [x] Buat akun **Google Colab** (pakai akun Google) dan **Hugging Face** (huggingface.co). Di HF, buat *Access Token* dengan izin write: Settings → Access Tokens.
 - [x] Tes Ollama: `ollama run qwen2.5:1.5b`, lalu ketik pertanyaan apa saja. Ini model **dasar**, nanti dipakai sebagai pembanding.
 
 **Selesai jika:** `.venv` aktif, `jupyter notebook` bisa dibuka, dan Ollama bisa menjawab.
@@ -175,27 +179,32 @@ chat2sql/
 Isi modul (`src/execution_evaluator.py`):
 
 ### 3.1 Guardrail read-only
-- [ ] Fungsi `is_safe(sql) -> bool` yang menolak `DROP`, `DELETE`, `UPDATE`, `ALTER`, `INSERT`, `CREATE`, `REPLACE`, `ATTACH`, `PRAGMA`, dan lain-lain.
-- [ ] Hanya izinkan **satu** statement yang diawali `SELECT` atau `WITH`. Tolak query yang mengandung `;` di tengah, karena bisa menyelundupkan perintah kedua.
-- [ ] Lapisan pengaman kedua: buka SQLite dalam mode **read-only** (`file:...?mode=ro` dengan `uri=True`), atau gunakan `conn.set_authorizer(...)`. Jadi seandainya filter teks kebobolan, database tetap aman.
-- [ ] Buat unit test kecil, misalnya `assert not is_safe("SELECT 1; DROP TABLE x")`.
+- [x] Fungsi `is_safe(sql) -> bool` yang menolak `DROP`, `DELETE`, `UPDATE`, `ALTER`, `INSERT`, `CREATE`, `REPLACE`, `ATTACH`, `PRAGMA`, dan lain-lain.
+- [x] Hanya izinkan **satu** statement yang diawali `SELECT` atau `WITH`. Tolak query yang mengandung `;` di tengah, karena bisa menyelundupkan perintah kedua.
+- [x] Lapisan pengaman kedua: buka SQLite dalam mode **read-only** (`file:...?mode=ro` dengan `uri=True`), atau gunakan `conn.set_authorizer(...)`. Jadi seandainya filter teks kebobolan, database tetap aman.
+- [x] Buat unit test kecil, misalnya `assert not is_safe("SELECT 1; DROP TABLE x")`.
 
 ### 3.2 Sandbox SQLite in-memory dengan data dummy
-- [ ] `build_sandbox(context: str) -> sqlite3.Connection`: buat `sqlite3.connect(":memory:")` lalu jalankan semua `CREATE TABLE` dari `context`.
-- [ ] Isi tiap tabel dengan ±20–30 baris data dummy. **Triknya:** ambil nilai literal dari query gold (misalnya `"june 22"`, `5`, `"Alberta"`) dan masukkan ke kolom yang sesuai. Tanpa trik ini, query gold dan prediksi sama-sama menghasilkan tabel kosong, sehingga query yang salah pun dianggap "benar".
-- [ ] Campur nilai literal itu dengan nilai acak (angka dan teks) supaya ada baris yang cocok dan ada yang tidak.
-- [ ] *(Opsional, sangat dianjurkan)* Jalankan perbandingan di **3 database acak berbeda**, dan nilai benar hanya jika hasilnya cocok di semuanya. Cara ini mengurangi kebetulan "benar".
+- [x] `build_sandbox(context: str) -> sqlite3.Connection`: buat `sqlite3.connect(":memory:")` lalu jalankan semua `CREATE TABLE` dari `context`.
+- [x] Isi tiap tabel dengan ±20–30 baris data dummy. **Triknya:** ambil nilai literal dari query gold (misalnya `"june 22"`, `5`, `"Alberta"`) dan masukkan ke kolom yang sesuai. Tanpa trik ini, query gold dan prediksi sama-sama menghasilkan tabel kosong, sehingga query yang salah pun dianggap "benar".
+- [x] Campur nilai literal itu dengan nilai acak (angka dan teks) supaya ada baris yang cocok dan ada yang tidak.
+- [x] *(Opsional, sangat dianjurkan)* Jalankan perbandingan di **3 database acak berbeda**, dan nilai benar hanya jika hasilnya cocok di semuanya. Cara ini mengurangi kebetulan "benar".
 
 ### 3.3 Tiga metrik
-- [ ] **Syntax Validity:** query prediksi bisa dieksekusi tanpa error, yaitu tidak ada `sqlite3.Error`.
-- [ ] **Exact Match (EM):** bandingkan string setelah dinormalisasi: huruf kecil semua, spasi ganda dirapikan, `"` diseragamkan dengan `'`, dan `;` di akhir dihapus.
-- [ ] **Execution Accuracy (EX):** jalankan query gold dan prediksi, lalu bandingkan hasilnya sebagai *multiset* (pakai `collections.Counter` dari tuple baris). Urutan baris boleh beda, **kecuali** query gold memakai `ORDER BY`. Bulatkan angka float, misalnya `round(x, 4)`.
-- [ ] Beri **timeout** eksekusi (misalnya lewat `conn.set_progress_handler`) supaya query yang berjalan tanpa henti tidak membuat program macet.
-- [ ] Fungsi utama: `evaluate(records) -> dict` yang mengembalikan persentase ketiga metrik, plus daftar contoh yang gagal untuk dianalisis.
+- [x] **Syntax Validity:** query prediksi bisa dieksekusi tanpa error, yaitu tidak ada `sqlite3.Error`.
+- [x] **Exact Match (EM):** bandingkan string setelah dinormalisasi: huruf kecil semua, spasi ganda dirapikan, `"` diseragamkan dengan `'`, dan `;` di akhir dihapus.
+- [x] **Execution Accuracy (EX):** jalankan query gold dan prediksi, lalu bandingkan hasilnya sebagai *multiset* (pakai `collections.Counter` dari tuple baris). Urutan baris boleh beda, **kecuali** query gold memakai `ORDER BY`. Bulatkan angka float, misalnya `round(x, 4)`.
+- [x] Beri **timeout** eksekusi (misalnya lewat `conn.set_progress_handler`) supaya query yang berjalan tanpa henti tidak membuat program macet.
+- [x] Fungsi utama: `evaluate(records) -> dict` yang mengembalikan persentase ketiga metrik, plus daftar contoh yang gagal untuk dianalisis.
 
 ### 3.4 Uji alat ukurnya sendiri (*sanity check*)
-- [ ] Evaluasi **gold vs gold** di test set. Hasilnya harus mendekati **100%** untuk ketiga metrik. Kalau tidak, ada bug di evaluator.
-- [ ] Evaluasi **gold vs query yang sengaja dirusak** (misalnya ganti `MAX` jadi `MIN`, atau hapus `WHERE`). EX harus turun. Kalau tetap tinggi, data dummy-mu kurang bervariasi.
+- [x] Evaluasi **gold vs gold** di test set. Hasilnya harus mendekati **100%** untuk ketiga metrik. Kalau tidak, ada bug di evaluator.
+- [x] Evaluasi **gold vs query yang sengaja dirusak** (misalnya ganti `MAX` jadi `MIN`, atau hapus `WHERE`). EX harus turun. Kalau tetap tinggi, data dummy-mu kurang bervariasi.
+
+> 📝 **Hasil Fase 3 (sudah dikerjakan):**
+> - `src/execution_evaluator.py`: guardrail 2 lapis (`is_safe` + authorizer SQLite), sandbox 3 DB dummy, timeout 2 detik, metrik Syntax/EM/EX.
+> - `tests/test_execution_evaluator.py`: 28 unit test lolos (`pytest -q`).
+> - `scripts/sanity_check_evaluator.py`: gold vs gold = 100% di ketiga metrik; query yang sengaja dirusak terdeteksi salah 92–98%. Sisanya memang kebetulan setara (misal MAX = MIN kalau hanya 1 baris yang cocok). Gold menghasilkan baris tidak kosong di 95% soal.
 
 **Selesai jika:** gold vs gold memberi ±100%, query rusak terdeteksi, dan guardrail lolos unit test.
 
