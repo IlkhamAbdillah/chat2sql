@@ -80,13 +80,15 @@ chat2sql/
 ├── dataset/
 │   ├── sql_create_context_v4.json  ← data mentah (sudah ada)
 │   ├── train.jsonl                 ← 15.000 data latih (fase 2)
-│   └── test.jsonl                  ← ±1.000 data uji (fase 2)
+│   ├── val.jsonl                   ← 500 data validasi, dipantau saat training (fase 2)
+│   └── test.jsonl                  ← 1.000 data uji (fase 2)
 ├── notebooks/
 │   ├── 01_eksplorasi_data.ipynb
 │   ├── 02_baseline.ipynb
 │   └── 03_finetune_qlora.ipynb     ← dijalankan di Colab
 ├── src/
 │   ├── prompt.py                   ← SATU template prompt, dipakai di mana-mana
+│   ├── data_utils.py               ← fungsi pembersih data (merge_schema, dll.)
 │   ├── execution_evaluator.py      ← sandbox, guardrail, dan metrik
 │   └── ecommerce_db.py             ← membuat database e-commerce Indonesia
 ├── eval/
@@ -131,19 +133,24 @@ chat2sql/
 **Tujuan:** punya `train.jsonl` dan `test.jsonl` yang bersih dan tidak tumpang tindih.
 
 ### 2.1 Eksplorasi (`notebooks/01_eksplorasi_data.ipynb`)
-- [ ] Muat JSON dengan pandas, lalu lihat 20 contoh acak. Pahami bentuk `question`, `context`, `answer`.
-- [ ] Hitung distribusinya: jumlah tabel per contoh, seberapa sering muncul JOIN, GROUP BY, COUNT, dan sebagainya. (Gambaran awal: hampir 98% hanya 1 tabel, JOIN hanya ±2,5%.)
-- [ ] Cari data "kotor": `answer` kosong, duplikat, atau SQL yang **gagal dijalankan** di SQLite. Buat tabel kosong dari `context`, jalankan `answer`, lalu catat yang error. Contoh yang error dibuang.
+- [x] Muat JSON dengan pandas, lalu lihat 20 contoh acak. Pahami bentuk `question`, `context`, `answer`.
+- [x] Hitung distribusinya: jumlah tabel per contoh, seberapa sering muncul JOIN, GROUP BY, COUNT, dan sebagainya. (Gambaran awal: hampir 98% hanya 1 tabel, JOIN hanya ±2,5%.)
+- [x] Cari data "kotor": `answer` kosong, duplikat, atau SQL yang **gagal dijalankan** di SQLite. Buat tabel kosong dari `context`, jalankan `answer`, lalu catat yang error. Contoh yang error dibuang.
 
 ### 2.2 Split data
-- [ ] **Sisihkan data uji DULU**: ambil ±1.000 contoh acak (`random_state=42` supaya bisa diulang) sebagai `test.jsonl`. Usahakan test set ikut memuat contoh JOIN/GROUP BY, misalnya dengan *stratified sampling*.
-- [ ] Dari sisanya, ambil **15.000** contoh untuk `train.jsonl`. Karena contoh sulit sangat sedikit, **ambil SEMUA contoh yang mengandung JOIN, GROUP BY, HAVING, INTERSECT, EXCEPT, atau UNION**, lalu isi sisanya dengan contoh acak.
-- [ ] Pastikan tidak ada pertanyaan yang muncul di train sekaligus test (cek irisan kolom `question`).
+- [x] **Sisihkan data uji DULU**: ambil ±1.000 contoh acak (`random_state=42` supaya bisa diulang) sebagai `test.jsonl`. Usahakan test set ikut memuat contoh JOIN/GROUP BY, misalnya dengan *stratified sampling*.
+- [x] Dari sisanya, ambil **15.000** contoh untuk `train.jsonl`. Karena contoh sulit sangat sedikit, **ambil SEMUA contoh yang mengandung JOIN, GROUP BY, HAVING, INTERSECT, EXCEPT, atau UNION**, lalu isi sisanya dengan contoh acak.
+- [x] Pastikan tidak ada pertanyaan yang muncul di train sekaligus test (cek irisan kolom `question`).
 
 > ⚠️ **Aturan emas machine learning:** data uji tidak boleh pernah dipakai untuk melatih. Kalau bocor, nilai evaluasi akan terlihat bagus padahal palsu.
 
+> 📝 **Hasil Fase 2 (sudah dikerjakan):**
+> - Ditemukan 2 masalah tambahan: (1) pada soal multi-tabel, tabel yang sama ditulis dua kali → digabung dengan `merge_schema`; (2) teks ditulis `"..."` (artinya nama kolom di SQL) → diubah menjadi `'...'` dengan `to_single_quotes`.
+> - 1.508 data rusak/duplikat dibuang → tersisa 77.069 data bersih.
+> - `test.jsonl` = 1.000 (800 mudah + 200 sulit), `val.jsonl` = 500, `train.jsonl` = 15.000 (16% soal sulit). Tidak ada kebocoran.
+
 ### 2.3 Template prompt (`src/prompt.py`)
-- [ ] Tulis **satu** fungsi pembuat prompt dan pakai yang SAMA di training, evaluasi, Modelfile Ollama, dan demo. Ketidakcocokan prompt adalah penyebab paling umum model "tiba-tiba bodoh" setelah di-deploy. Contoh:
+- [x] Tulis **satu** fungsi pembuat prompt dan pakai yang SAMA di training, evaluasi, Modelfile Ollama, dan demo. Ketidakcocokan prompt adalah penyebab paling umum model "tiba-tiba bodoh" setelah di-deploy. Contoh:
   ```python
   SYSTEM = "You are a SQL expert. Given the database schema, write one SQLite query that answers the question. Output only the SQL."
 
