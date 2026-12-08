@@ -234,17 +234,17 @@ Isi modul (`src/execution_evaluator.py`):
 **Tujuan:** menghasilkan adapter LoRA yang membuat model jauh lebih akurat.
 
 ### 5.1 Persiapan Colab
-- [ ] Buka Colab → Runtime → Change runtime type → **T4 GPU**.
-- [ ] Ekstrak `chat2sql_colab.zip` (berisi data, `src/`, dan notebook) lalu upload folder `chat2sql/` ke **MyDrive** di Google Drive, lalu *mount* Drive di notebook. Simpan semua output ke Drive, karena **Colab menghapus file saat sesi putus**.
-- [ ] Install: `pip install -U transformers trl peft bitsandbytes accelerate datasets`
+- [x] Buka Colab → Runtime → Change runtime type → **T4 GPU**.
+- [x] Ekstrak `chat2sql_colab.zip` (berisi data, `src/`, dan notebook) lalu upload folder `chat2sql/` ke **MyDrive** di Google Drive, lalu *mount* Drive di notebook. Simpan semua output ke Drive, karena **Colab menghapus file saat sesi putus**.
+- [x] Install: `pip install -U transformers trl peft bitsandbytes accelerate datasets`
 
 ### 5.2 Langkah di `notebooks/03_finetune_qlora.ipynb`
-- [ ] Muat tokenizer dan model `Qwen/Qwen2.5-1.5B-Instruct` dengan `BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_quant_type="nf4", bnb_4bit_compute_dtype=torch.float16)`. Ini bagian "Q" dari QLoRA.
-- [ ] Ubah data menjadi format `messages` memakai `build_messages(...)`.
-- [ ] Konfigurasi LoRA (`peft.LoraConfig`), titik awal yang aman:
+- [x] Muat tokenizer dan model `Qwen/Qwen2.5-1.5B-Instruct` dengan `BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_quant_type="nf4", bnb_4bit_compute_dtype=torch.float16)`. Ini bagian "Q" dari QLoRA.
+- [x] Ubah data menjadi format `messages` memakai `build_messages(...)`.
+- [x] Konfigurasi LoRA (`peft.LoraConfig`), titik awal yang aman:
   - `r=16`, `lora_alpha=32`, `lora_dropout=0.05`
   - `target_modules=["q_proj","k_proj","v_proj","o_proj","gate_proj","up_proj","down_proj"]`
-- [ ] Konfigurasi training (`trl.SFTConfig`), titik awal:
+- [x] Konfigurasi training (`trl.SFTConfig`), titik awal:
   - `num_train_epochs=1` (cukup untuk 15k data; coba 2 jika masih kurang)
   - `per_device_train_batch_size=8`, `gradient_accumulation_steps=2`
   - `learning_rate=2e-4`, `lr_scheduler_type="cosine"`, `warmup_steps=0.03` (di transformers 5, `warmup_ratio` sudah dihapus; angka < 1 dibaca sebagai rasio)
@@ -252,8 +252,8 @@ Isi modul (`src/execution_evaluator.py`):
   - `fp16=True` (T4 **tidak** mendukung bf16)
   - `logging_steps=20`, `save_steps=200`, `output_dir` di Google Drive
   - Hitung loss **hanya pada jawaban**, bukan pada prompt (data berformat *prompt–completion* + `completion_only_loss=True`). Model jadi fokus belajar menulis SQL.
-- [ ] **Uji kecil dulu**: latih dengan 200 data dan `max_steps=20`. Pastikan tidak error dan loss turun. Baru setelah itu jalankan training penuh (perkiraan ±1–2 jam di T4).
-- [ ] Simpan adapter (`trainer.save_model(...)`) ke Drive. *(Opsional)* Upload juga ke Hugging Face Hub sebagai cadangan.
+- [x] **Uji kecil dulu**: latih dengan 200 data dan `max_steps=20`. Pastikan tidak error dan loss turun. Baru setelah itu jalankan training penuh (perkiraan ±1–2 jam di T4).
+- [x] Simpan adapter (`trainer.save_model(...)`) ke Drive. *(Opsional)* Upload juga ke Hugging Face Hub sebagai cadangan.
 
 > 📝 **Persiapan Fase 5 (sudah dikerjakan):** `notebooks/03_finetune_qlora.ipynb` sudah ditulis untuk versi terkunci `trl==1.19.0`, `transformers==5.27.0`, `peft==0.22.0`, `bitsandbytes==0.50.2`. Semua cell sudah diuji di CPU memakai model Qwen2 mini (`python scripts/test_notebook_03_cpu.py`, butuh venv berisi torch), kecuali bagian 4-bit/GPU yang hanya bisa jalan di Colab. Notebook dibuat ulang dengan `python scripts/build_notebook_03.py`, dan paket upload `chat2sql_colab.zip` ada di folder proyek. Data: rata-rata 107 token, maksimum 192, jadi `MAX_LENGTH=512` aman. Langkah yang tersisa (dikerjakan sendiri di Colab) belum dicentang.
 
@@ -263,11 +263,13 @@ Isi modul (`src/execution_evaluator.py`):
 - Loss menjadi `nan`? Learning rate terlalu besar; coba `1e-4`.
 - Error `CUDA out of memory`? Kecilkan batch size menjadi 4 dan naikkan `gradient_accumulation_steps` menjadi 4.
 
-**Selesai jika:** folder adapter tersimpan di Drive dan grafik loss menurun.
+**Selesai jika:** folder adapter tersimpan di Drive dan grafik loss menurun. ✅ Training penuh selesai; adapter sudah diunggah ke Hugging Face Hub.
 
 ---
 
 ## Fase 6: Evaluasi Model Hasil Fine-Tuning (±3–4 jam)
+
+> 📝 Notebook Fase 6 sudah disiapkan: `notebooks/04_evaluasi_finetune.ipynb` (dibuat dengan `scripts/build_notebook_04.py`, diuji di CPU dengan `scripts/test_notebook_04_cpu.py`).
 
 - [ ] Di Colab, muat model dasar dan adapter, lalu generate SQL untuk **soal test yang sama persis** dengan baseline (`do_sample=False`, `max_new_tokens=128`).
 - [ ] Di Colab juga, generate SQL dengan model dasar `Qwen/Qwen2.5-1.5B-Instruct` **tanpa adapter** (versi Hugging Face, fp16). Baseline Ollama di Fase 4 memakai versi yang sudah di-quantize ke Q4_K_M, jadi untuk perbandingan yang adil keduanya harus dijalankan dengan cara yang sama. Perbandingan Ollama vs Ollama (`qwen2.5:1.5b` vs `chat2sql`, sama-sama Q4_K_M) dilakukan di Fase 8.
