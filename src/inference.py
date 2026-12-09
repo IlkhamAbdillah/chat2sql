@@ -55,6 +55,19 @@ def extract_sql(text: str) -> str:
     return re.sub(r"\s+", " ", "".join(out)).strip()
 
 
+_SQL_START_RE = re.compile(r"^\s*(SELECT|WITH)\b", re.I)
+
+
+def looks_like_sql(sql: str) -> bool:
+    """Apakah output model berupa query SELECT/WITH?
+
+    Untuk permintaan di luar topik ("buatkan kode C++"), model hasil fine-tuning
+    kadang menulis kode bahasa lain. Kode itu tidak akan pernah dijalankan (guardrail
+    menolaknya), tetapi lebih jujur memberi tahu pengguna bahwa ini bukan pertanyaan database.
+    """
+    return bool(_SQL_START_RE.match(sql or ""))
+
+
 def generate_sql(
     schema: str,
     question: str,

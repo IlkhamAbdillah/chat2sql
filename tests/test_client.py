@@ -68,3 +68,21 @@ def test_chat2sql_run_and_guardrail(tmp_path, monkeypatch):
     sql, cols, rows = c.ask("anime skor di atas 9?")
     assert sql == "SELECT judul FROM anime WHERE skor > 9"
     assert sorted(r[0] for r in rows) == ["Frieren: Beyond Journey's End", "Fullmetal Alchemist: Brotherhood"]
+
+
+@pytest.mark.parametrize("sql", ["SELECT 1", "  with a as (select 1) select * from a", "#include <x>",
+                                 "def f(): pass", "", "DELETE FROM t", "selection"])
+def test_looks_like_sql_identical(sql):
+    assert client.looks_like_sql(sql) == inference.looks_like_sql(sql)
+
+
+def test_chat2sql_rejects_non_sql(tmp_path, monkeypatch):
+    c = client.Chat2SQL(create_anime_db(tmp_path / "a.db"))
+
+    class Resp:
+        def raise_for_status(self): pass
+        def json(self): return {"message": {"content": "```cpp\n#include <iostream>\nint main() {}\n```"}}
+
+    monkeypatch.setattr(client.requests, "post", lambda *a, **k: Resp())
+    with pytest.raises(client.NotSQLError):
+        c.ask("buatkan kode C++")

@@ -104,3 +104,11 @@ def test_on_database_change_rejects_non_sqlite(tmp_path):
     bad.write_text("ini bukan database")
     path, schema, *_ = copilot.on_database_change(copilot.UPLOAD, str(bad))
     assert path is None and "Gagal" in schema
+
+
+@pytest.mark.parametrize("output", ["#include <iostream> using namespace std",
+                                    "def factorial(n): return 1", "Maaf, saya tidak tahu."])
+def test_ask_rejects_non_sql_output(anime_db, monkeypatch, output):
+    monkeypatch.setattr(copilot, "generate_sql", lambda *a, **k: (output, output))
+    sql, df, status = copilot.ask("Buatkan kode C++ untuk bubble sort", anime_db, "chat2sql-v3")
+    assert sql == "" and df is None and status == copilot.OFF_TOPIC

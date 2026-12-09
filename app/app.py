@@ -22,9 +22,12 @@ sys.path.insert(0, str(ROOT / "src"))
 from anime_db import DEFAULT_PATH as ANIME_DB, create_anime_db  # noqa: E402
 from ecommerce_db import DEFAULT_PATH as ECOMMERCE_DB, create_ecommerce_db  # noqa: E402
 from execution_evaluator import QueryError, open_readonly, read_schema, run_query  # noqa: E402
-from inference import OLLAMA_URL, generate_sql  # noqa: E402
+from inference import OLLAMA_URL, generate_sql, looks_like_sql  # noqa: E402
 
 MAX_SHOW = 100          # baris maksimum yang ditampilkan di tabel
+OFF_TOPIC = ("🤔 **Model tidak menghasilkan query SQL.** Database Copilot hanya bisa menjawab pertanyaan "
+             "tentang isi database yang dipilih (lihat skema di kiri), bukan membuat kode program atau "
+             "menjawab pengetahuan umum. Coba tanyakan sesuatu tentang datanya.")
 UPLOAD = "📁 Database saya (upload)"
 
 DATABASES = {
@@ -134,8 +137,8 @@ def ask(question: str, db_path: str, model: str, with_values: bool = False):
     except requests.HTTPError as e:
         return "", None, f"🔌 **Ollama mengembalikan error:** `{e}`. Apakah model `{model}` sudah dibuat?"
     gen_s = time.perf_counter() - t0
-    if not sql:
-        return raw, None, "⚠️ Model tidak menghasilkan query SQL. Coba ubah kalimat pertanyaan."
+    if not looks_like_sql(sql):
+        return "", None, OFF_TOPIC
     df, status = execute(sql, db_path)
     return sql, df, f"{status} · model {gen_s:.1f} detik"
 

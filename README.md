@@ -219,6 +219,7 @@ Kesamaan isi `client.py` dengan kode aslinya dijaga oleh `tests/test_client.py`.
 - **JOIN tak perlu** masih terjadi (18 dari 56 soal satu tabel, model dasar 12). Akibatnya hasil bisa diam-diam salah. Contoh: "anime buatan studio Bones" di-JOIN dengan tabel `tontonan`, sehingga anime yang belum ada di daftar tontonan hilang dari hasil. **Selalu periksa SQL-nya**; itu sebabnya demo menampilkan query, bukan hanya hasilnya.
 - **Nilai teks harus persis sama** (`'Selesai'` ≠ `'selesai'`). Model tidak melihat isi tabel dan cenderung menulis huruf kecil (warisan label WikiSQL).
 - **Bahasa Indonesia** ±17 poin lebih rendah daripada bahasa Inggris, karena seluruh data latih berbahasa Inggris. Angka seperti "300 ribu" sering salah dibaca.
+- **Pertanyaan di luar topik.** Untuk permintaan seperti "buatkan kode C++", model fine-tuned kadang menulis kode bahasa lain. Kode itu tidak pernah dijalankan, dan demo/klien menolaknya dengan pesan "bukan query SQL" (`looks_like_sql()`). Sebaliknya, model dasar cenderung *memaksakan* SQL yang tidak berhubungan ("buatkan kode C++" → `SELECT nama_barang FROM barang`). Query seperti itu valid dan aman, tetapi tidak menjawab apa pun, dan belum bisa dideteksi otomatis.
 - **Hanya SQLite** dan hanya query baca. Fungsi dialek lain (`YEAR()`, `NOW()`) tidak didukung SQLite.
 - **Evaluasi e-commerce kecil** (40 soal) dan soal/gold-nya ditulis oleh satu pihak.
 - Sebagian kesalahan di benchmark berasal dari **label gold WikiSQL yang keliru** (misalnya "rank of 8" → `rank > 8`).

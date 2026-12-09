@@ -134,6 +134,18 @@ def extract_sql(text: str) -> str:
     return re.sub(r"\s+", " ", "".join(out)).strip()
 
 
+_SQL_START_RE = re.compile(r"^\s*(SELECT|WITH)\b", re.I)
+
+
+def looks_like_sql(sql: str) -> bool:
+    """Apakah output model berupa query SELECT/WITH? (bukan kode C++/Python untuk permintaan di luar topik)"""
+    return bool(_SQL_START_RE.match(sql or ""))
+
+
+class NotSQLError(QueryError):
+    """Model tidak menghasilkan SQL, biasanya karena pertanyaannya bukan tentang database."""
+
+
 class Chat2SQL:
     """Tanya database SQLite dengan bahasa sehari-hari."""
 
@@ -147,7 +159,7 @@ class Chat2SQL:
             self.schema = schema_from_db(conn)
 
     def generate(self, question: str) -> str:
-        """Pertanyaan → SQL (belum dijalankan)."""
+        """Pertanyaan → SQL (belum dijalankan). Melempar NotSQLError kalau output bukan SQL."""
         resp = requests.post(self.url, timeout=self.timeout, json={
             "model": self.model,
             "messages": build_messages(self.schema, question),
@@ -155,7 +167,10 @@ class Chat2SQL:
             "options": {"temperature": 0, "num_predict": 256},
         })
         resp.raise_for_status()
-        return extract_sql(resp.json()["message"]["content"])
+        sql = extract_sql(resp.json()["message"]["content"])
+        if not looks_like_sql(sql):
+            raise NotSQLError("model tidak menghasilkan query SQL; pertanyaan mungkin bukan tentang isi database")
+        return sql
 
     def run(self, sql: str, max_rows: int = 1000) -> tuple[list[str], list[tuple]]:
         """Jalankan SQL lewat guardrail. Melempar QueryError kalau ditolak/error."""
