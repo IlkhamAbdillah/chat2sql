@@ -413,15 +413,20 @@ Fitur minimal `app/app.py`:
 
 ## Fase 10: Dokumentasi dan Penutupan (±3–4 jam)
 
-- [ ] `README.md`: penjelasan proyek, cara instalasi, cara menjalankan demo, **tabel hasil evaluasi** (baseline vs fine-tuned vs GGUF, dataset uji dan soal Indonesia), contoh screenshot, dan keterbatasan.
-- [ ] `requirements.txt`: `pip freeze > requirements.txt` (versi lokal), dan catat library Colab terpisah.
-- [ ] Rapikan notebook supaya bisa dijalankan dari atas ke bawah tanpa error.
-- [ ] Centang checklist deliverables di bawah.
+- [x] `README.md`: penjelasan proyek, cara instalasi, cara menjalankan demo, **tabel hasil evaluasi** (baseline vs fine-tuned vs GGUF, dataset uji dan soal Indonesia), dan keterbatasan.
+- [ ] Contoh screenshot demo (ambil sendiri dari browser, simpan di `docs/demo.png`, lalu tautkan di README).
+- [x] `requirements.txt` dengan versi yang dikunci, dan `requirements-export.txt` untuk merge/GGUF (torch). Library Colab dicatat terpisah.
+- [x] Notebook 01 dan 02 dijalankan ulang dari atas ke bawah tanpa error (data yang dihasilkan identik). Notebook 03/04 diuji di CPU dan sudah dijalankan di Colab untuk v1–v3.
+- [x] Centang checklist deliverables di bawah.
 
 ### Checklist deliverables (dari deskripsi proyek)
-- [ ] Notebook QLoRA fine-tuning dan `execution_evaluator.py`
-- [ ] Model GGUF siap pakai via Ollama
-- [ ] Demo Gradio "Database Copilot" dengan query SQL dan pratinjau tabel hasil
+- [x] Notebook QLoRA fine-tuning dan `execution_evaluator.py`
+- [x] Model GGUF siap pakai via Ollama (`models/chat2sql-v3-q4_k_m.gguf` + `models/Modelfile.v3`, Ollama `chat2sql-v3`)
+- [x] Demo Gradio "Database Copilot" dengan query SQL dan pratinjau tabel hasil
+
+> 📝 **Hasil Fase 10:**
+> - `README.md` berisi semua tabel hasil, temuan *shortcut learning* v1→v3, cara kerja, instalasi (dua cara memasang model di Ollama, keduanya sudah diuji), dan keterbatasan.
+> - `src/client.py` adalah klien **mandiri** (hanya butuh `requests`) untuk aplikasi lain, misalnya proyek MyAnimeList. Isinya prompt, format skema, guardrail, dan class `Chat2SQL`. Kesamaannya dengan kode asli dijaga oleh `tests/test_client.py` (total 71 tes).
 
 ---
 

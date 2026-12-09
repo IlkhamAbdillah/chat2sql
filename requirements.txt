@@ -1,11 +1,20 @@
-pandas
-jupyter
-sqlglot
-gradio
-requests
-tqdm
-faker
-pytest
+# Lingkungan lokal (Python 3.12): data, evaluator, evaluasi lewat Ollama, demo Gradio, tes.
+#   python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+pandas==3.1.2
+numpy==2.5.5
+huggingface_hub==2.6.0
+sqlglot==30.38.0
+gradio==6.33.0
+requests==2.34.2
+tqdm==4.70.1
+Faker==40.69.0
+pytest==9.2.0
+jupyter==1.1.1
+nbformat==5.11.1
+
+# Model dijalankan oleh Ollama (https://ollama.com), bukan lewat pip.
 
 # --- Khusus Google Colab (Fase 5–6), diinstal oleh notebook 03 ---
 # trl==1.19.0 transformers==5.27.0 peft==0.22.0 bitsandbytes==0.50.2 accelerate==1.16.0 datasets==5.2.0
+
+# --- Merge adapter + konversi GGUF (Fase 8) dan uji notebook di CPU: lihat requirements-export.txt ---

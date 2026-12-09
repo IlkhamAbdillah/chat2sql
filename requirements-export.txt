@@ -1,0 +1,17 @@
+# Venv TERPISAH untuk Fase 8 (merge adapter → GGUF) dan uji notebook 03/04 di CPU.
+# Ukurannya besar (torch), jadi tidak dicampur dengan requirements.txt.
+#   python3 -m venv .venv-export
+#   .venv-export/bin/pip install torch --index-url https://download.pytorch.org/whl/cpu
+#   .venv-export/bin/pip install -r requirements-export.txt
+#   .venv-export/bin/pip install ./llama.cpp/gguf-py        (setelah git clone llama.cpp)
+transformers==5.27.0
+peft==0.22.0
+accelerate==1.16.0
+sentencepiece
+protobuf
+numpy
+nbformat==5.11.1
+# untuk scripts/test_notebook_03_cpu.py dan test_notebook_04_cpu.py:
+trl==1.19.0
+datasets==5.2.0
+matplotlib
