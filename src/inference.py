@@ -68,6 +68,38 @@ def looks_like_sql(sql: str) -> bool:
     return bool(_SQL_START_RE.match(sql or ""))
 
 
+# Penyaring relevansi: model dasar ditanya dulu apakah pertanyaan bisa dijawab dari database.
+# Diukur oleh scripts/eval_relevance_gate.py: 40/40 pertanyaan di luar topik tertangkap,
+# 7/90 pertanyaan sah ikut ditolak (karena itu demo menyediakan tombol untuk mematikannya).
+GATE_MODEL = "qwen2.5:1.5b"
+GATE_SYSTEM = ("You decide whether a question can be answered by querying the given SQLite database. "
+               "Answer only YES or NO.")
+GATE_USER = ("Schema:\n{schema}\n\nQuestion: {question}\n\n"
+             "Can this question be answered with a SQL query on this database? Answer YES or NO.")
+
+
+def is_relevant(schema: str, question: str, model: str = GATE_MODEL, timeout: float = 60) -> bool:
+    """True jika pertanyaan tampaknya bisa dijawab dari database ini.
+
+    Model Text-to-SQL selalu memaksakan SQL, juga untuk "Siapa presiden Indonesia ke 7?"
+    (→ SELECT nama FROM pelanggan WHERE ...). Penyaring ini mencegahnya.
+    Kalau Ollama error, dianggap relevan (gagal-terbuka) supaya demo tetap jalan.
+    """
+    payload = {
+        "model": model,
+        "messages": [{"role": "system", "content": GATE_SYSTEM},
+                     {"role": "user", "content": GATE_USER.format(schema=schema, question=question)}],
+        "stream": False,
+        "options": {"temperature": 0, "num_predict": 3},
+    }
+    try:
+        resp = requests.post(OLLAMA_URL, json=payload, timeout=timeout)
+        resp.raise_for_status()
+        return not resp.json()["message"]["content"].strip().upper().startswith("NO")
+    except (requests.RequestException, KeyError, ValueError):
+        return True
+
+
 def generate_sql(
     schema: str,
     question: str,

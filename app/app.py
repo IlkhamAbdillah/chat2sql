@@ -22,12 +22,15 @@ sys.path.insert(0, str(ROOT / "src"))
 from anime_db import DEFAULT_PATH as ANIME_DB, create_anime_db  # noqa: E402
 from ecommerce_db import DEFAULT_PATH as ECOMMERCE_DB, create_ecommerce_db  # noqa: E402
 from execution_evaluator import QueryError, open_readonly, read_schema, run_query  # noqa: E402
-from inference import OLLAMA_URL, generate_sql, looks_like_sql  # noqa: E402
+from inference import GATE_MODEL, OLLAMA_URL, generate_sql, is_relevant, looks_like_sql  # noqa: E402
 
 MAX_SHOW = 100          # baris maksimum yang ditampilkan di tabel
 OFF_TOPIC = ("🤔 **Model tidak menghasilkan query SQL.** Database Copilot hanya bisa menjawab pertanyaan "
              "tentang isi database yang dipilih (lihat skema di kiri), bukan membuat kode program atau "
              "menjawab pengetahuan umum. Coba tanyakan sesuatu tentang datanya.")
+NOT_RELEVANT = ("🤔 **Pertanyaan ini sepertinya tidak bisa dijawab dari database yang dipilih** "
+                "(misalnya pengetahuan umum atau permintaan membuat kode), jadi SQL tidak dibuat. "
+                "Kalau ini memang pertanyaan tentang datanya, matikan **Penyaring relevansi** lalu coba lagi.")
 UPLOAD = "📁 Database saya (upload)"
 
 DATABASES = {
@@ -48,8 +51,8 @@ EXAMPLES = {
         "Anime dengan skor tertinggi apa?",
         "Tampilkan judul anime buatan studio MAPPA.",
         "Studio mana yang paling banyak membuat anime?",
-        "Berapa rata-rata rating pribadi anime yang sudah selesai ditonton?",
-        "Anime apa saja yang masih direncanakan untuk ditonton?",
+        "Anime apa yang kuberi rating pribadi 10?",
+        "Anime apa saja yang berstatus Rencana di daftar tontonan?",
     ],
 }
 MODEL_INFO = {
@@ -123,10 +126,12 @@ def execute(sql: str, db_path: str) -> tuple[pd.DataFrame | None, str]:
     return to_dataframe(cols, shown), f"✅ {more} · {ms:.0f} ms"
 
 
-def ask(question: str, db_path: str, model: str, with_values: bool = False):
-    """Pertanyaan → SQL (model) → hasil. Return (sql, tabel, pesan status)."""
+def ask(question: str, db_path: str, model: str, with_values: bool = False, gate: bool = False):
+    """Pertanyaan → [penyaring relevansi] → SQL (model) → hasil. Return (sql, tabel, pesan status)."""
     if not question or not question.strip():
         return "", None, "⚠️ Tulis pertanyaan dulu."
+    if gate and not is_relevant(read_schema(str(db_path)), question.strip()):
+        return "", None, NOT_RELEVANT
     schema = read_schema(str(db_path), with_values=with_values)
     t0 = time.perf_counter()
     try:
@@ -191,6 +196,12 @@ def build_ui() -> gr.Blocks:
                     choices=[(f"{m} — {MODEL_INFO.get(m, '')}", m) for m in models],
                     value=models[0], label="Model",
                 )
+                gate = gr.Checkbox(
+                    value=True, label="Penyaring relevansi",
+                    info=f"Sebelum membuat SQL, {GATE_MODEL} memeriksa apakah pertanyaan bisa dijawab dari "
+                         "database ini (menolak mis. \"Siapa presiden Indonesia?\"). Kadang ikut menolak "
+                         "pertanyaan sah (±8%); matikan jika itu terjadi.",
+                )
                 with_values = gr.Checkbox(
                     value=False, label="Sertakan contoh nilai kolom (eksperimen)",
                     info="Mengirim nilai kolom teks (mis. status, kategori) ke model. Di uji 40 soal, "
@@ -222,17 +233,17 @@ def build_ui() -> gr.Blocks:
         upload.change(on_database_change, [db_choice, upload], db_outputs)
         examples.click(lambda s: s[0], examples, question)
 
-        def _ask(q, path, m, v):
+        def _ask(q, path, m, v, g):
             if not path:
                 return "", None, "⚠️ Pilih atau upload database dulu."
-            return ask(q, path, m, v)
+            return ask(q, path, m, v, g)
 
         def _run(sql, path):
             if not path:
                 return None, "⚠️ Pilih atau upload database dulu."
             return execute(sql, path)
 
-        ask_inputs = [question, db_state, model, with_values]
+        ask_inputs = [question, db_state, model, with_values, gate]
         ask_btn.click(_ask, ask_inputs, [sql_box, result, status])
         question.submit(_ask, ask_inputs, [sql_box, result, status])
         run_btn.click(_run, [sql_box, db_state], [result, status])

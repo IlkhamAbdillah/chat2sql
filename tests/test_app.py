@@ -112,3 +112,14 @@ def test_ask_rejects_non_sql_output(anime_db, monkeypatch, output):
     monkeypatch.setattr(copilot, "generate_sql", lambda *a, **k: (output, output))
     sql, df, status = copilot.ask("Buatkan kode C++ untuk bubble sort", anime_db, "chat2sql-v3")
     assert sql == "" and df is None and status == copilot.OFF_TOPIC
+
+
+def test_ask_gate_blocks_irrelevant(anime_db, monkeypatch):
+    called = []
+    monkeypatch.setattr(copilot, "is_relevant", lambda schema, q: False)
+    monkeypatch.setattr(copilot, "generate_sql", lambda *a, **k: called.append(1) or ("SELECT 1", ""))
+    sql, df, status = copilot.ask("Siapa presiden Indonesia ke 7?", anime_db, "chat2sql-v3", gate=True)
+    assert sql == "" and df is None and status == copilot.NOT_RELEVANT and not called
+    # penyaring dimatikan → SQL tetap dibuat
+    sql, df, status = copilot.ask("Siapa presiden Indonesia ke 7?", anime_db, "chat2sql-v3", gate=False)
+    assert sql == "SELECT 1" and called

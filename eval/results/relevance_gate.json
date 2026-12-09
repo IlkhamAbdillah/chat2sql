@@ -1,0 +1,15 @@
+{
+  "model": "qwen2.5:1.5b",
+  "n_valid": 90,
+  "false_reject": [
+    "Berapa harga Kopi Arabika Gayo 250g?",
+    "Berapa total belanja semua pelanggan yang tinggal di Jakarta?",
+    "What is the price of Kopi Arabika Gayo 250g?",
+    "How many customers have gender P?",
+    "Show the names of customers who bought Laptop IdeaPad Slim 3.",
+    "Show the names of items that have never been bought by customers from Medan.",
+    "Anime apa saja yang masih direncanakan untuk ditonton?"
+  ],
+  "n_off_topic": 40,
+  "missed": []
+}

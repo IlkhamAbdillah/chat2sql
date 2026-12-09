@@ -167,6 +167,7 @@ Untuk pembanding, pasang juga model dasarnya: `ollama pull qwen2.5:1.5b`.
 Lalu buka http://localhost:7860. Fitur demo:
 - **Database:** 🛒 E-commerce Indonesia, 🎌 Koleksi Anime ([`src/anime_db.py`](src/anime_db.py); skor bersifat ilustrasi), atau **upload file SQLite sendiri**.
 - **Model:** `chat2sql-v3` atau model dasar, untuk perbandingan langsung.
+- **Penyaring relevansi:** pertanyaan di luar topik ("Siapa presiden Indonesia?") ditolak sebelum SQL dibuat. Bisa dimatikan.
 - **Hasil:** query SQL yang bisa diedit lalu dijalankan ulang, dan tabel hasil (maksimal 100 baris).
 - **Keamanan:** perintah yang mengubah data ditolak dengan pesan 🛡️, baik dari model maupun ketikan pengguna.
 
@@ -183,7 +184,7 @@ Upload folder proyek (atau `chat2sql_colab.zip`) ke Google Drive, buka `notebook
 
 ### Tes
 ```bash
-.venv/bin/python -m pytest        # 71 tes: evaluator, guardrail, inference, demo, klien
+.venv/bin/python -m pytest        # 84 tes: evaluator, guardrail, inference, demo, klien
 ```
 
 ---
@@ -219,7 +220,11 @@ Kesamaan isi `client.py` dengan kode aslinya dijaga oleh `tests/test_client.py`.
 - **JOIN tak perlu** masih terjadi (18 dari 56 soal satu tabel, model dasar 12). Akibatnya hasil bisa diam-diam salah. Contoh: "anime buatan studio Bones" di-JOIN dengan tabel `tontonan`, sehingga anime yang belum ada di daftar tontonan hilang dari hasil. **Selalu periksa SQL-nya**; itu sebabnya demo menampilkan query, bukan hanya hasilnya.
 - **Nilai teks harus persis sama** (`'Selesai'` ≠ `'selesai'`). Model tidak melihat isi tabel dan cenderung menulis huruf kecil (warisan label WikiSQL).
 - **Bahasa Indonesia** ±17 poin lebih rendah daripada bahasa Inggris, karena seluruh data latih berbahasa Inggris. Angka seperti "300 ribu" sering salah dibaca.
-- **Pertanyaan di luar topik.** Untuk permintaan seperti "buatkan kode C++", model fine-tuned kadang menulis kode bahasa lain. Kode itu tidak pernah dijalankan, dan demo/klien menolaknya dengan pesan "bukan query SQL" (`looks_like_sql()`). Sebaliknya, model dasar cenderung *memaksakan* SQL yang tidak berhubungan ("buatkan kode C++" → `SELECT nama_barang FROM barang`). Query seperti itu valid dan aman, tetapi tidak menjawab apa pun, dan belum bisa dideteksi otomatis.
+- **Pertanyaan di luar topik.** Model Text-to-SQL selalu memaksakan SQL. Contohnya, "Siapa presiden Indonesia ke 7?" dijawab `SELECT nama FROM pelanggan WHERE ... provinsi = 'Indonesia'`, dan "buatkan kode C++" kadang dijawab dengan kode C++. Ada dua pengaman:
+  1. **Penyaring relevansi** (`is_relevant()`, default menyala di demo): sebelum membuat SQL, `qwen2.5:1.5b` ditanya apakah pertanyaan bisa dijawab dari database itu. Hasil ukur ([`scripts/eval_relevance_gate.py`](scripts/eval_relevance_gate.py)): **40/40** pertanyaan di luar topik tertangkap, tetapi **7/90** pertanyaan sah ikut ditolak (misalnya "Berapa harga Kopi Arabika Gayo 250g?"). Karena itu penyaring ini bisa dimatikan lewat checkbox. Menambah ±0,3 detik per pertanyaan.
+  2. **Output bukan SQL ditolak** (`looks_like_sql()`), jadi kode bahasa lain tidak pernah ditampilkan sebagai query.
+
+  Perbaikan tuntasnya lewat training: tambahkan contoh pertanyaan di luar topik dengan jawaban penolakan.
 - **Hanya SQLite** dan hanya query baca. Fungsi dialek lain (`YEAR()`, `NOW()`) tidak didukung SQLite.
 - **Evaluasi e-commerce kecil** (40 soal) dan soal/gold-nya ditulis oleh satu pihak.
 - Sebagian kesalahan di benchmark berasal dari **label gold WikiSQL yang keliru** (misalnya "rank of 8" → `rank > 8`).
