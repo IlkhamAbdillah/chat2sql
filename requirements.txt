@@ -5,6 +5,10 @@ numpy==2.5.5
 huggingface_hub==2.6.0
 sqlglot==30.38.0
 gradio==6.33.0
+fastapi==0.165.2
+uvicorn==0.56.0
+python-multipart==0.0.34
+httpx==0.29.0
 requests==2.34.2
 tqdm==4.70.1
 Faker==40.69.0

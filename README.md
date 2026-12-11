@@ -203,6 +203,30 @@ Lalu buka http://localhost:7860. Fitur demo:
 - **Hasil:** query SQL yang bisa diedit lalu dijalankan ulang, dan tabel hasil (maksimal 100 baris).
 - **Keamanan:** perintah yang mengubah data ditolak dengan pesan 🛡️, baik dari model maupun ketikan pengguna.
 
+### Chat2SQL Studio (frontend web + FastAPI)
+Tampilan alternatif bergaya dashboard database (tema gelap, daftar tabel, SQL editor, grid hasil). Logikanya sama persis dengan demo Gradio, karena [`web/server.py`](web/server.py) memanggil fungsi di `app/app.py`.
+```bash
+.venv/bin/python web/server.py
+```
+Lalu buka http://localhost:8000. Isinya:
+- **SQL Editor:** kotak tanya AI dengan mode *Langsung* atau *Rewrite dulu* (hasil tulis ulang bisa diedit), editor SQL dengan pewarnaan sintaks (Ctrl+Enter untuk menjalankan), dan grid hasil.
+- **Table Editor:** klik tabel di panel kiri untuk melihat kolom, tipe, kunci utama, dan 100 baris pertama.
+- **Percakapan:** chat multi-turn. Setiap jawaban berisi SQL, status, tabel, dan tombol "Buka di editor".
+- **Panel kiri:** pilih database atau upload file SQLite, daftar tabel beserta jumlah baris, dan status Ollama.
+
+API-nya juga bisa dipakai aplikasi lain. Dokumentasi otomatis tersedia di http://localhost:8000/docs.
+
+| Endpoint | Fungsi |
+|---|---|
+| `GET /api/meta` | Daftar database, model, rewriter, status Ollama |
+| `GET /api/schema/{db}` | Tabel, kolom, jumlah baris, contoh pertanyaan |
+| `GET /api/table/{db}/{tabel}` | 100 baris pertama sebuah tabel |
+| `POST /api/upload` | Upload file SQLite (maks. 50 MB, dihapus saat server dimulai ulang) |
+| `POST /api/ask` | Pertanyaan → [penyaring] → SQL → hasil |
+| `POST /api/rewrite`, `POST /api/generate` | Alur bertahap: tulis ulang, lalu buat SQL |
+| `POST /api/run` | Jalankan SQL lewat guardrail hanya-baca |
+| `POST /api/chat` | Satu giliran percakapan (state dikirim balik oleh klien) |
+
 ### Evaluasi
 ```bash
 # 1.000 soal test (atau --data dataset/test_noisy.jsonl), lalu nilai dengan evaluate()
@@ -216,7 +240,7 @@ Upload folder proyek (atau `chat2sql_colab.zip`) ke Google Drive, buka `notebook
 
 ### Tes
 ```bash
-.venv/bin/python -m pytest        # 100 tes: evaluator, guardrail, inference, demo, klien
+.venv/bin/python -m pytest        # 107 tes: evaluator, guardrail, inference, demo, API web, klien
 ```
 
 ---
@@ -272,6 +296,7 @@ Kesamaan isi `client.py` dengan kode aslinya dijaga oleh `tests/test_client.py`.
 ```
 chat2sql/
 ├── app/app.py                  demo Gradio "Database Copilot"
+├── web/server.py               API FastAPI + Chat2SQL Studio (web/static: HTML/CSS/JS)
 ├── dataset/                    data mentah + train/val/test (v1, v2, v3, test_noisy)
 ├── eval/
 │   ├── indo_questions.jsonl    40 soal e-commerce (ID + EN)

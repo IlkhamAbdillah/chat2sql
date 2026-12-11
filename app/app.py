@@ -218,15 +218,21 @@ def md_table(df: pd.DataFrame, max_rows: int = 10) -> str:
     return "\n".join(lines)
 
 
-def chat_step(message: str, state: dict, db_path: str, model: str, approach: str):
-    """Satu giliran percakapan. Return (balasan_markdown, state_baru, tabel).
+NOT_ABOUT_DB = ("🤔 Ini sepertinya bukan pertanyaan tentang database yang dipilih. "
+                "Percakapan sebelumnya tetap tersimpan.")
+KEPT_PREVIOUS = "_Percakapan tetap memakai query sebelumnya yang berhasil sebagai dasar._"
+
+
+def chat_turn(message: str, state: dict, db_path: str, model: str, approach: str) -> dict:
+    """Satu giliran percakapan, hasilnya terstruktur (dipakai Gradio dan web/server.py).
 
     state = {"question": pertanyaan utuh terakhir, "sql": SQL terakhir yang berhasil dijalankan}.
     Giliran pertama (state kosong) diperlakukan sebagai pertanyaan biasa.
+    Return dict: error (pesan atau None), understood, sql, status, df, state.
     """
     state = dict(state or {})
+    out = {"error": None, "understood": None, "sql": "", "status": "", "df": None, "state": state}
     schema = read_schema(str(db_path))
-    understood = None
     try:
         if not state.get("sql"):
             sql, _ = generate_sql(schema, message.strip(), model=model)
@@ -235,27 +241,33 @@ def chat_step(message: str, state: dict, db_path: str, model: str, approach: str
             sql, sent = followup_sql(schema, message.strip(), approach=approach, model=model,
                                      previous_question=state.get("question", ""), previous_sql=state["sql"])
             if sent == NOT_ANSWERABLE:
-                return ("🤔 Ini sepertinya bukan pertanyaan tentang database yang dipilih. "
-                        "Percakapan sebelumnya tetap tersimpan."), state, None
+                return {**out, "error": NOT_ABOUT_DB}
             full_question = sent if approach == "condense" else message.strip()
-            understood = sent if approach == "condense" else None
+            out["understood"] = sent if approach == "condense" else None
     except requests.ConnectionError:
-        return OLLAMA_DOWN, state, None
+        return {**out, "error": OLLAMA_DOWN}
     except requests.HTTPError as e:
-        return f"🔌 **Ollama mengembalikan error:** `{e}`", state, None
+        return {**out, "error": f"🔌 **Ollama mengembalikan error:** `{e}`"}
     if not looks_like_sql(sql):
-        return OFF_TOPIC, state, None
+        return {**out, "error": OFF_TOPIC, "understood": None}
     df, status = execute(sql, db_path)
+    out.update(sql=sql, status=status, df=df)
+    if df is not None:   # hanya SQL yang berhasil jadi dasar giliran berikutnya
+        out["state"] = {"question": full_question, "sql": sql}
+    return out
+
+
+def chat_step(message: str, state: dict, db_path: str, model: str, approach: str):
+    """Versi Gradio dari chat_turn. Return (balasan_markdown, state_baru, tabel)."""
+    t = chat_turn(message, state, db_path, model, approach)
+    if t["error"]:
+        return t["error"], t["state"], None
     parts = []
-    if understood:
-        parts.append(f"🧩 *Dipahami sebagai:* {understood}")
-    parts += [f"```sql\n{sql}\n```", status]
-    if df is not None:
-        parts.append(md_table(df))
-        state = {"question": full_question, "sql": sql}   # hanya SQL yang berhasil jadi dasar giliran berikutnya
-    else:
-        parts.append("_Percakapan tetap memakai query sebelumnya yang berhasil sebagai dasar._")
-    return "\n\n".join(p for p in parts if p), state, df
+    if t["understood"]:
+        parts.append(f"🧩 *Dipahami sebagai:* {t['understood']}")
+    parts += [f"```sql\n{t['sql']}\n```", t["status"]]
+    parts.append(md_table(t["df"]) if t["df"] is not None else KEPT_PREVIOUS)
+    return "\n\n".join(p for p in parts if p), t["state"], t["df"]
 
 
 # ============================================================================
