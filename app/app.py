@@ -22,7 +22,10 @@ sys.path.insert(0, str(ROOT / "src"))
 from anime_db import DEFAULT_PATH as ANIME_DB, create_anime_db  # noqa: E402
 from ecommerce_db import DEFAULT_PATH as ECOMMERCE_DB, create_ecommerce_db  # noqa: E402
 from execution_evaluator import QueryError, open_readonly, read_schema, run_query  # noqa: E402
-from inference import GATE_MODEL, OLLAMA_URL, generate_sql, is_relevant, looks_like_sql  # noqa: E402
+from inference import (  # noqa: E402
+    GATE_MODEL, NOT_ANSWERABLE, OLLAMA_URL, REWRITE_MODEL,
+    generate_sql, is_relevant, looks_like_sql, rewrite_question,
+)
 
 MAX_SHOW = 100          # baris maksimum yang ditampilkan di tabel
 OFF_TOPIC = ("🤔 **Model tidak menghasilkan query SQL.** Database Copilot hanya bisa menjawab pertanyaan "
@@ -62,6 +65,8 @@ MODEL_INFO = {
     "qwen2.5:1.5b": "model dasar, tanpa fine-tuning",
 }
 PREFERRED = ["chat2sql-v3", "qwen2.5:1.5b", "chat2sql-v2", "chat2sql"]
+REWRITERS = [REWRITE_MODEL, "qwen2.5:1.5b"]   # model penulis-ulang yang dicoba, urut prioritas
+OLLAMA_DOWN = "🔌 **Tidak bisa menghubungi Ollama.** Pastikan aplikasi Ollama menyala (`ollama serve`) lalu coba lagi."
 
 
 # ============================================================================
@@ -76,15 +81,25 @@ def ensure_sample_dbs() -> None:
         create_anime_db()
 
 
-def list_models() -> list[str]:
-    """Model Ollama yang relevan, urut sesuai PREFERRED. Kalau Ollama mati, pakai daftar default."""
+def _ollama_models() -> set[str] | None:
     try:
         tags = requests.get(OLLAMA_URL.replace("/api/chat", "/api/tags"), timeout=3).json()
-        names = {m["name"].removesuffix(":latest") for m in tags.get("models", [])}
-        found = [m for m in PREFERRED if m in names]
-        return found or PREFERRED[:2]
+        return {m["name"].removesuffix(":latest") for m in tags.get("models", [])}
     except requests.RequestException:
-        return PREFERRED[:2]
+        return None
+
+
+def list_models() -> list[str]:
+    """Model SQL yang ada di Ollama, urut sesuai PREFERRED. Kalau Ollama mati, pakai daftar default."""
+    names = _ollama_models()
+    found = [m for m in PREFERRED if names and m in names]
+    return found or PREFERRED[:2]
+
+
+def list_rewriters() -> list[str]:
+    names = _ollama_models()
+    found = [m for m in REWRITERS if names and m in names]
+    return found or REWRITERS[:1]
 
 
 def pretty_schema(schema: str) -> str:
@@ -137,8 +152,7 @@ def ask(question: str, db_path: str, model: str, with_values: bool = False, gate
     try:
         sql, raw = generate_sql(schema, question.strip(), model=model)
     except requests.ConnectionError:
-        return "", None, ("🔌 **Tidak bisa menghubungi Ollama.** Pastikan aplikasi Ollama menyala "
-                          "(`ollama serve`) lalu coba lagi.")
+        return "", None, OLLAMA_DOWN
     except requests.HTTPError as e:
         return "", None, f"🔌 **Ollama mengembalikan error:** `{e}`. Apakah model `{model}` sudah dibuat?"
     gen_s = time.perf_counter() - t0
@@ -146,6 +160,42 @@ def ask(question: str, db_path: str, model: str, with_values: bool = False, gate
         return "", None, OFF_TOPIC
     df, status = execute(sql, db_path)
     return sql, df, f"{status} · model {gen_s:.1f} detik"
+
+
+# --------------------------------------------------------- alur bertahap (rewrite → SQL → jalankan)
+
+def step_rewrite(text: str, db_path: str, rewriter: str) -> tuple[str, str]:
+    """Tahap 1: masukan bebas → pertanyaan rapi (bahasa Inggris). Return (pertanyaan, status)."""
+    if not text or not text.strip():
+        return "", "⚠️ Tulis masukan dulu."
+    t0 = time.perf_counter()
+    try:
+        q = rewrite_question(read_schema(str(db_path)), text.strip(), model=rewriter)
+    except requests.ConnectionError:
+        return "", OLLAMA_DOWN
+    except requests.HTTPError as e:
+        return "", f"🔌 **Ollama mengembalikan error:** `{e}`. Apakah model `{rewriter}` sudah di-pull?"
+    dt = time.perf_counter() - t0
+    if q == NOT_ANSWERABLE or not q:
+        return "", (f"🤔 **{rewriter}: permintaan ini tidak bisa dijawab dari database yang dipilih** "
+                    f"({dt:.1f} detik). Kalau menurutmu bisa, tulis sendiri pertanyaannya di kotak tahap 2.")
+    return q, f"✅ Ditulis ulang oleh `{rewriter}` dalam {dt:.1f} detik. Periksa/edit, lalu lanjut ke tahap 2."
+
+
+def step_sql(question: str, db_path: str, model: str) -> tuple[str, str]:
+    """Tahap 2: pertanyaan rapi → SQL (belum dijalankan). Return (sql, status)."""
+    if not question or not question.strip():
+        return "", "⚠️ Kotak pertanyaan tahap 2 masih kosong."
+    t0 = time.perf_counter()
+    try:
+        sql, _ = generate_sql(read_schema(str(db_path)), question.strip(), model=model)
+    except requests.ConnectionError:
+        return "", OLLAMA_DOWN
+    except requests.HTTPError as e:
+        return "", f"🔌 **Ollama mengembalikan error:** `{e}`. Apakah model `{model}` sudah dibuat?"
+    if not looks_like_sql(sql):
+        return "", OFF_TOPIC
+    return sql, f"✅ SQL dibuat oleh `{model}` dalam {time.perf_counter() - t0:.1f} detik. Lanjut ke tahap 3."
 
 
 # ============================================================================
@@ -211,16 +261,51 @@ def build_ui() -> gr.Blocks:
                                      language="sql", label="Skema database", interactive=False,
                                      max_lines=18, wrap_lines=True)
 
-            with gr.Column(scale=2):
-                question = gr.Textbox(label="Pertanyaan", lines=2, placeholder="Contoh: Ada berapa pelanggan di Jakarta?")
-                examples = gr.Dataset(components=[question], samples=[[q] for q in EXAMPLES[first_db]],
-                                      label="Contoh pertanyaan (klik untuk memakai)")
-                ask_btn = gr.Button("Buat SQL & jalankan", variant="primary")
-                sql_box = gr.Code(language="sql", label="Query SQL (boleh diedit, lalu jalankan ulang)",
-                                  interactive=True, wrap_lines=True)
-                run_btn = gr.Button("▶ Jalankan SQL ini", size="sm")
-                status = gr.Markdown()
-                result = gr.Dataframe(label="Hasil", interactive=False, wrap=True, max_height=420)
+            with gr.Column(scale=2), gr.Tabs():
+                with gr.Tab("⚡ Langsung"):
+                    question = gr.Textbox(label="Pertanyaan", lines=2,
+                                          placeholder="Contoh: Ada berapa pelanggan di Jakarta?")
+                    examples = gr.Dataset(components=[question], samples=[[q] for q in EXAMPLES[first_db]],
+                                          label="Contoh pertanyaan (klik untuk memakai)")
+                    ask_btn = gr.Button("Buat SQL & jalankan", variant="primary")
+                    sql_box = gr.Code(language="sql", label="Query SQL (boleh diedit, lalu jalankan ulang)",
+                                      interactive=True, wrap_lines=True)
+                    run_btn = gr.Button("▶ Jalankan SQL ini", size="sm")
+                    status = gr.Markdown()
+                    result = gr.Dataframe(label="Hasil", interactive=False, wrap=True, max_height=420)
+
+                with gr.Tab("🔀 Alur bertahap (rewrite)"):
+                    rewriters = list_rewriters()
+                    gr.Markdown(
+                        "Masukan bebas → **① model besar menulis ulang** jadi pertanyaan yang jelas → "
+                        "**② model SQL** (pilihan *Model* di kiri) → **③ jalankan**. "
+                        "Setiap hasil bisa dilihat dan diedit sebelum lanjut.\n\n"
+                        "💡 Penulisan ulang paling membantu untuk masukan **berbahasa Indonesia atau berantakan** "
+                        "(di 40 soal e-commerce: chat2sql-v3 52,5% → 65%, model dasar 65% → 75%). "
+                        "Untuk pertanyaan yang sudah jelas dalam bahasa Inggris, tahap ① malah sedikit "
+                        "menurunkan akurasi, jadi tulis langsung di kotak tahap ②. Tahap ① butuh ±5 detik."
+                    )
+                    with gr.Group():
+                        f_input = gr.Textbox(label="Masukan bebas", lines=2,
+                                             placeholder="Contoh: coba join tabel studio dan anime")
+                        with gr.Row():
+                            f_rewriter = gr.Dropdown(rewriters, value=rewriters[0], label="Model penulis-ulang",
+                                                     scale=2)
+                            f_rw_btn = gr.Button("① Tulis ulang", variant="primary", scale=1)
+                    gr.Markdown("<div style='text-align:center;font-size:1.4em'>⬇</div>")
+                    with gr.Group():
+                        f_question = gr.Textbox(label="Pertanyaan hasil tulis ulang (boleh diedit)", lines=2)
+                        f_rw_status = gr.Markdown()
+                        f_sql_btn = gr.Button("② Buat SQL", variant="primary")
+                    gr.Markdown("<div style='text-align:center;font-size:1.4em'>⬇</div>")
+                    with gr.Group():
+                        f_sql = gr.Code(language="sql", label="Query SQL (boleh diedit)", interactive=True,
+                                        wrap_lines=True)
+                        f_sql_status = gr.Markdown()
+                        f_run_btn = gr.Button("③ Jalankan SQL", variant="primary")
+                    gr.Markdown("<div style='text-align:center;font-size:1.4em'>⬇</div>")
+                    f_status = gr.Markdown()
+                    f_result = gr.Dataframe(label="Hasil", interactive=False, wrap=True, max_height=420)
 
         gr.Markdown(
             "<small>🛡️ Pengaman dua lapis: teks query diperiksa (hanya SELECT, satu perintah), "
@@ -247,6 +332,25 @@ def build_ui() -> gr.Blocks:
         ask_btn.click(_ask, ask_inputs, [sql_box, result, status])
         question.submit(_ask, ask_inputs, [sql_box, result, status])
         run_btn.click(_run, [sql_box, db_state], [result, status])
+
+        def _rewrite(text, path, rw):
+            if not path:
+                return "", "⚠️ Pilih atau upload database dulu.", "", "", None, ""
+            q, st = step_rewrite(text, path, rw)
+            return q, st, "", "", None, ""          # tahap berikutnya dikosongkan
+
+        def _sql(q, path, m):
+            if not path:
+                return "", "⚠️ Pilih atau upload database dulu.", None, ""
+            sql, st = step_sql(q, path, m)
+            return sql, st, None, ""
+
+        f_rw_btn.click(_rewrite, [f_input, db_state, f_rewriter],
+                       [f_question, f_rw_status, f_sql, f_sql_status, f_result, f_status])
+        f_input.submit(_rewrite, [f_input, db_state, f_rewriter],
+                       [f_question, f_rw_status, f_sql, f_sql_status, f_result, f_status])
+        f_sql_btn.click(_sql, [f_question, db_state, model], [f_sql, f_sql_status, f_result, f_status])
+        f_run_btn.click(_run, [f_sql, db_state], [f_result, f_status])
     return demo
 
 

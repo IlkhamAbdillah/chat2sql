@@ -100,6 +100,54 @@ def is_relevant(schema: str, question: str, model: str = GATE_MODEL, timeout: fl
         return True
 
 
+# Penulis-ulang (rewriter): model yang lebih besar merapikan masukan bebas menjadi pertanyaan
+# berbahasa Inggris yang jelas, sesuai gaya data latih chat2sql. Diukur di eval_ecommerce.py --rewrite.
+REWRITE_MODEL = "qwen3.5:9b"
+NOT_ANSWERABLE = "NOT_ANSWERABLE"
+REWRITE_SYSTEM = (
+    "You turn a user's message into ONE clear English QUESTION about the data in a SQLite database. "
+    "Another model will write the SQL, so you must NEVER write SQL.\n"
+    "- Say which values/columns should be shown and keep every condition.\n"
+    "- Keep text values exactly as written (original language and capitalization), in single quotes.\n"
+    "- Write numbers as digits ('300 ribu' -> 300000, '1 juta' -> 1000000).\n"
+    f"- If the message cannot be answered from the database, output exactly {NOT_ANSWERABLE}.\n"
+    "Output only the question."
+)
+# Contoh (few-shot) memakai skema LAIN dari database uji, supaya tidak "mencontek".
+# Tanpa contoh ini, qwen3.5:9b sering langsung menulis SQL walaupun dilarang.
+_SHOT_SCHEMA = ("CREATE TABLE dosen (id_dosen INTEGER, nama VARCHAR, fakultas VARCHAR); "
+                "CREATE TABLE kelas (id_kelas INTEGER, nama_kelas VARCHAR, id_dosen INTEGER, sks INTEGER)")
+REWRITE_SHOTS = [
+    ("gabungin tabel dosen sama kelas", "Show the name of each class and the name of the lecturer who teaches it."),
+    ("fakultas mana aja yg dosennya lebih dari 5", "Which faculties have more than 5 lecturers?"),
+    ("Berapa rata-rata sks kelas yang diajar dosen fakultas Teknik?",
+     "What is the average sks of the classes taught by lecturers from the faculty 'Teknik'?"),
+    ("Siapa penemu telepon?", NOT_ANSWERABLE),
+]
+
+
+def rewrite_question(schema: str, text: str, model: str = REWRITE_MODEL, timeout: float = 180) -> str:
+    """Masukan bebas → satu pertanyaan bahasa Inggris yang jelas (atau NOT_ANSWERABLE)."""
+    messages = [{"role": "system", "content": REWRITE_SYSTEM}]
+    for user, answer in REWRITE_SHOTS:
+        messages += [{"role": "user", "content": f"Schema:\n{_SHOT_SCHEMA}\n\nMessage: {user}"},
+                     {"role": "assistant", "content": answer}]
+    messages.append({"role": "user", "content": f"Schema:\n{schema}\n\nMessage: {text}"})
+    payload = {
+        "model": model,
+        "messages": messages,
+        "stream": False,
+        "think": False,          # model "thinking" (mis. qwen3.x): langsung jawab, tanpa penalaran panjang
+        "options": {"temperature": 0, "num_predict": 200},
+    }
+    resp = requests.post(OLLAMA_URL, json=payload, timeout=timeout)
+    resp.raise_for_status()
+    out = resp.json()["message"]["content"]
+    out = re.sub(r"<think>.*?</think>", "", out, flags=re.S).strip()
+    out = out.strip().strip('"').strip()
+    return NOT_ANSWERABLE if NOT_ANSWERABLE in out else out.splitlines()[0].strip() if out else ""
+
+
 def generate_sql(
     schema: str,
     question: str,

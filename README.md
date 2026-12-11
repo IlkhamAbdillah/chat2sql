@@ -76,6 +76,21 @@ Database buatan sendiri ([`src/ecommerce_db.py`](src/ecommerce_db.py): 60 pelang
 
 Catatan: 40 soal adalah sampel kecil, karena 1 soal = 2,5 poin.
 
+### 4. Alur bertahap: masukan ditulis ulang dulu oleh model yang lebih besar
+
+`qwen3.5:9b` (tanpa fine-tuning, prompt few-shot di [`src/inference.py`](src/inference.py)) mengubah masukan bebas menjadi satu pertanyaan bahasa Inggris yang jelas, lalu model 1,5B membuat SQL-nya. Diukur dengan `eval_ecommerce.py --rewrite qwen3.5:9b`:
+
+| Model SQL | EX Indonesia: langsung → ditulis ulang | EX Inggris: langsung → ditulis ulang |
+|---|---|---|
+| `chat2sql-v3` | 52,5% → **65,0%** | 70,0% → 60,0% |
+| `qwen2.5:1.5b` (dasar) | 65,0% → **75,0%** | 75,0% → 67,5% |
+
+- Untuk soal **bahasa Indonesia**, penulisan ulang membantu kedua model. Kombinasi `qwen3.5:9b` + model dasar mendapat skor tertinggi di seluruh studi kasus (75%).
+- Untuk soal **bahasa Inggris** yang sudah rapi, penulisan ulang malah merugikan. Makna kadang bergeser sedikit ("Which city" → "Which cities"), dan perubahan kecil pada kalimat bisa membuat model 1,5B menambah JOIN.
+- Rewriter juga menolak permintaan di luar topik (`NOT_ANSWERABLE`) dan memahami perintah gaya programmer ("coba join tabel studio dan anime" → "Show the name of each studio and the title of its anime.").
+- Biayanya ±5 detik per pertanyaan.
+- Catatan: selisih 10 poin = 4 soal, jadi angka dari 40 soal ini masih kasar.
+
 ---
 
 ## Temuan utama: benchmark tinggi ≠ bagus di database sungguhan
@@ -167,6 +182,7 @@ Untuk pembanding, pasang juga model dasarnya: `ollama pull qwen2.5:1.5b`.
 Lalu buka http://localhost:7860. Fitur demo:
 - **Database:** 🛒 E-commerce Indonesia, 🎌 Koleksi Anime ([`src/anime_db.py`](src/anime_db.py); skor bersifat ilustrasi), atau **upload file SQLite sendiri**.
 - **Model:** `chat2sql-v3` atau model dasar, untuk perbandingan langsung.
+- **Tab 🔀 Alur bertahap:** masukan bebas → ① ditulis ulang oleh `qwen3.5:9b` → ② model SQL → ③ jalankan. Hasil tiap tahap bisa dilihat dan diedit (`ollama pull qwen3.5:9b`).
 - **Penyaring relevansi:** pertanyaan di luar topik ("Siapa presiden Indonesia?") ditolak sebelum SQL dibuat. Bisa dimatikan.
 - **Hasil:** query SQL yang bisa diedit lalu dijalankan ulang, dan tabel hasil (maksimal 100 baris).
 - **Keamanan:** perintah yang mengubah data ditolak dengan pesan 🛡️, baik dari model maupun ketikan pengguna.

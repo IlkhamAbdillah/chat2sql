@@ -46,3 +46,28 @@ def test_is_relevant_parses_answer_and_fails_open(monkeypatch):
         raise requests.ConnectionError()
     monkeypatch.setattr(inference.requests, "post", down)
     assert inference.is_relevant("CREATE TABLE t (a INTEGER)", "Berapa a?") is True
+
+
+@pytest.mark.parametrize("content,expected", [
+    ("Show the title of each anime and the name of its studio.", "Show the title of each anime and the name of its studio."),
+    ('"How many customers live in \'Jakarta\'?"', "How many customers live in 'Jakarta'?"),
+    ("<think>hmm</think>\nWhich anime were released in 2022?", "Which anime were released in 2022?"),
+    ("NOT_ANSWERABLE", "NOT_ANSWERABLE"),
+    ("This is not about the data. NOT_ANSWERABLE", "NOT_ANSWERABLE"),
+    ("Which anime has the highest score?\nExplanation: ...", "Which anime has the highest score?"),
+])
+def test_rewrite_question_cleans_output(monkeypatch, content, expected):
+    import inference
+    sent = {}
+
+    class Resp:
+        def raise_for_status(self): pass
+        def json(self): return {"message": {"content": content}}
+
+    def fake_post(url, json, timeout):
+        sent.update(json)
+        return Resp()
+
+    monkeypatch.setattr(inference.requests, "post", fake_post)
+    assert inference.rewrite_question("CREATE TABLE anime (judul VARCHAR)", "coba join") == expected
+    assert sent["think"] is False and sent["options"]["temperature"] == 0

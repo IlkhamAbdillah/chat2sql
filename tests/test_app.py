@@ -123,3 +123,31 @@ def test_ask_gate_blocks_irrelevant(anime_db, monkeypatch):
     # penyaring dimatikan → SQL tetap dibuat
     sql, df, status = copilot.ask("Siapa presiden Indonesia ke 7?", anime_db, "chat2sql-v3", gate=False)
     assert sql == "SELECT 1" and called
+
+
+def test_flow_steps(anime_db, monkeypatch):
+    monkeypatch.setattr(copilot, "rewrite_question",
+                        lambda schema, text, model: "Show the title of each anime and the name of its studio.")
+    q, st = copilot.step_rewrite("coba join tabel studio dan anime", anime_db, "qwen3.5:9b")
+    assert q.startswith("Show the title") and st.startswith("✅")
+
+    monkeypatch.setattr(copilot, "generate_sql", lambda schema, q, model: (
+        "SELECT T1.judul, T2.nama_studio FROM anime AS T1 JOIN studio AS T2 ON T1.id_studio = T2.id_studio", ""))
+    sql, st = copilot.step_sql(q, anime_db, "chat2sql-v3")
+    assert sql.startswith("SELECT") and st.startswith("✅")
+    df, st = copilot.execute(sql, anime_db)
+    assert len(df) == 21 and list(df.columns) == ["judul", "nama_studio"]
+
+
+def test_flow_rewrite_not_answerable_and_empty(anime_db, monkeypatch):
+    monkeypatch.setattr(copilot, "rewrite_question", lambda *a, **k: copilot.NOT_ANSWERABLE)
+    q, st = copilot.step_rewrite("Siapa presiden Indonesia ke 7?", anime_db, "qwen3.5:9b")
+    assert q == "" and "tidak bisa dijawab" in st
+    assert copilot.step_rewrite("  ", anime_db, "qwen3.5:9b")[0] == ""
+    assert copilot.step_sql("", anime_db, "chat2sql-v3")[0] == ""
+
+
+def test_flow_sql_rejects_code(anime_db, monkeypatch):
+    monkeypatch.setattr(copilot, "generate_sql", lambda *a, **k: ("#include <iostream>", ""))
+    sql, st = copilot.step_sql("write bubble sort", anime_db, "chat2sql-v3")
+    assert sql == "" and st == copilot.OFF_TOPIC

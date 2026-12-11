@@ -11,6 +11,8 @@ Dua cara menjalankan model:
        python scripts/eval_ecommerce.py ollama --model chat2sql     --name ollama_chat2sql   (Fase 8)
        python scripts/eval_ecommerce.py ollama --model chat2sql-v3  --name ollama_chat2sql_v3_values --values
          (--values: skema + contoh nilai kolom teks, seperti di demo Fase 9)
+       python scripts/eval_ecommerce.py ollama --model chat2sql-v3  --name ollama_rw9b_chat2sql_v3 --rewrite qwen3.5:9b
+         (--rewrite: pertanyaan ditulis ulang dulu oleh model lain, seperti tab "alur bertahap" di demo)
 
   2) Lewat Hugging Face + adapter di CPU (butuh torch, transformers, peft; ±15–30 menit):
        python scripts/eval_ecommerce.py hf --adapter USERNAME/qwen2.5-1.5b-chat2sql-lora
@@ -47,12 +49,21 @@ def make_jobs(questions, schema):
 
 # ---------------------------------------------------------------- backend: Ollama
 
-def run_ollama(jobs, model):
-    from inference import generate_sql
+def run_ollama(jobs, model, rewrite_model=None):
+    from inference import NOT_ANSWERABLE, generate_sql, rewrite_question
+    from execution_evaluator import read_schema
+    plain_schema = read_schema(str(DB))      # rewriter selalu melihat skema biasa
     out = []
     for i, j in enumerate(jobs, 1):
-        sql, raw = generate_sql(j["context"], j["prompt_question"], model=model)
-        out.append({**j, "pred": sql, "raw_output": raw})
+        q, extra = j["prompt_question"], {}
+        if rewrite_model:
+            q = rewrite_question(plain_schema, q, model=rewrite_model)
+            extra = {"rewritten": q}
+        if q == NOT_ANSWERABLE:
+            sql, raw = "", NOT_ANSWERABLE
+        else:
+            sql, raw = generate_sql(j["context"], q, model=model)
+        out.append({**j, **extra, "pred": sql, "raw_output": raw})
         print(f"\r  {model}: {i}/{len(jobs)}", end="", flush=True)
     print()
     return out
@@ -118,6 +129,8 @@ def main():
     o = sub.add_parser("ollama")
     o.add_argument("--model", required=True)
     o.add_argument("--name", required=True)
+    o.add_argument("--rewrite", metavar="MODEL", default=None,
+                   help="tulis ulang pertanyaan dulu dengan model ini (mis. qwen3.5:9b), seperti tab alur bertahap di demo")
     o.add_argument("--values", action="store_true",
                    help="tempel contoh nilai kolom teks setelah skema (fitur demo Fase 9)")
     h = sub.add_parser("hf")
@@ -131,7 +144,7 @@ def main():
     summary_path = RESULTS / "ecommerce_eval.json"
     summary = json.loads(summary_path.read_text()) if summary_path.exists() else {}
     if args.backend == "ollama":
-        score(args.name, run_ollama(jobs, args.model), summary)
+        score(args.name, run_ollama(jobs, args.model, args.rewrite), summary)
     else:
         for name, preds in run_hf(jobs, args.adapter).items():
             score(name, preds, summary)
