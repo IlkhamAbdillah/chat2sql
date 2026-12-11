@@ -211,6 +211,7 @@ Tampilan alternatif bergaya dashboard database (tema gelap, daftar tabel, SQL ed
 Lalu buka http://localhost:8000. Isinya:
 - **SQL Editor:** kotak tanya AI dengan mode *Langsung* atau *Rewrite dulu* (hasil tulis ulang bisa diedit), editor SQL dengan pewarnaan sintaks (Ctrl+Enter untuk menjalankan), dan grid hasil.
 - **Table Editor:** klik tabel di panel kiri untuk melihat kolom, tipe, kunci utama, dan 100 baris pertama.
+- **Diagram Skema:** kartu per tabel (kolom, tipe, kunci) dan garis relasi. FOREIGN KEY yang dideklarasikan digambar garis penuh. Kalau tidak ada, relasi ditebak dari nama kolom (mis. `anime.id_studio` → `studio.id_studio`) dan digambar putus-putus. Kartu bisa digeser dan di-zoom.
 - **Percakapan:** chat multi-turn. Setiap jawaban berisi SQL, status, tabel, dan tombol "Buka di editor".
 - **Panel kiri:** pilih database atau upload file SQLite, daftar tabel beserta jumlah baris, dan status Ollama.
 
@@ -219,7 +220,7 @@ API-nya juga bisa dipakai aplikasi lain. Dokumentasi otomatis tersedia di http:/
 | Endpoint | Fungsi |
 |---|---|
 | `GET /api/meta` | Daftar database, model, rewriter, status Ollama |
-| `GET /api/schema/{db}` | Tabel, kolom, jumlah baris, contoh pertanyaan |
+| `GET /api/schema/{db}` | Tabel, kolom, jumlah baris, relasi antartabel, contoh pertanyaan |
 | `GET /api/table/{db}/{tabel}` | 100 baris pertama sebuah tabel |
 | `POST /api/upload` | Upload file SQLite (maks. 50 MB, dihapus saat server dimulai ulang) |
 | `POST /api/ask` | Pertanyaan → [penyaring] → SQL → hasil |
@@ -240,7 +241,7 @@ Upload folder proyek (atau `chat2sql_colab.zip`) ke Google Drive, buka `notebook
 
 ### Tes
 ```bash
-.venv/bin/python -m pytest        # 107 tes: evaluator, guardrail, inference, demo, API web, klien
+.venv/bin/python -m pytest        # 109 tes: evaluator, guardrail, inference, demo, API web, klien
 ```
 
 ---

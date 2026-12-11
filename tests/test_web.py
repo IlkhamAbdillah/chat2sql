@@ -92,3 +92,28 @@ def test_upload(client, tmp_path):
 def test_static_page(client):
     r = client.get("/")
     assert r.status_code == 200 and "Chat2SQL Studio" in r.text
+
+
+def test_relations_inferred_from_column_names(client):
+    rels = client.get("/api/schema/anime").json()["relations"]
+    pairs = {(r["from_table"], r["from_column"], r["to_table"], r["inferred"]) for r in rels}
+    assert pairs == {("anime", "id_studio", "studio", True), ("karakter", "id_anime", "anime", True),
+                     ("tontonan", "id_anime", "anime", True)}
+
+
+def test_relations_declared_fk_wins_and_id_naming(tmp_path):
+    db = tmp_path / "toko.db"
+    conn = sqlite3.connect(db)
+    conn.executescript("""
+        CREATE TABLE pelanggan (id INTEGER PRIMARY KEY, nama TEXT);
+        CREATE TABLE produk (id INTEGER PRIMARY KEY, nama TEXT);
+        CREATE TABLE pesanan (id INTEGER PRIMARY KEY, pembeli INTEGER REFERENCES pelanggan(id),
+                              produk_id INTEGER, catatan TEXT);
+    """)
+    conn.close()
+    rels = server.list_relations(server.list_tables(str(db)))
+    assert {"from_table": "pesanan", "from_column": "pembeli", "to_table": "pelanggan", "to_column": "id",
+            "inferred": False} in rels
+    assert {"from_table": "pesanan", "from_column": "produk_id", "to_table": "produk", "to_column": "id",
+            "inferred": True} in rels
+    assert len(rels) == 2          # kolom "id" / "catatan" tidak dianggap relasi

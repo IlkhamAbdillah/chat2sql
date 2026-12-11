@@ -27,6 +27,10 @@
     <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
     <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
     <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+    <symbol id="i-schema" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><path d="M10 6.5h4M17.5 10v4"/></symbol>
+    <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></symbol>
+    <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+    <symbol id="i-reset" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.4-5.7M4 4v5h5"/></symbol>
     <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
   </defs>
 </svg>
@@ -39,6 +43,7 @@
     </div>
     <button class="rail-btn active" data-view="sql" title="SQL Editor + AI"><svg><use href="#i-sql"/></svg><span>SQL</span></button>
     <button class="rail-btn" data-view="table" title="Table Editor"><svg><use href="#i-table"/></svg><span>Tabel</span></button>
+    <button class="rail-btn" data-view="schema" title="Diagram skema"><svg><use href="#i-schema"/></svg><span>Skema</span></button>
     <button class="rail-btn" data-view="chat" title="Percakapan"><svg><use href="#i-chat"/></svg><span>Chat</span></button>
     <div class="rail-spacer"></div>
     <button class="rail-btn" id="open-about" title="Pengaman & cara kerja"><svg><use href="#i-shield"/></svg><span>Aman</span></button>
@@ -155,6 +160,36 @@
       <div class="grid-wrap grid-tall" id="tv-grid">
         <div class="empty"><svg><use href="#i-table"/></svg><p>Belum ada tabel yang dipilih.</p></div>
       </div>
+    </section>
+
+    <!-- ---------------- Diagram skema ---------------- -->
+    <section class="view" id="view-schema">
+      <div class="table-head">
+        <div>
+          <h1>Diagram skema</h1>
+          <p class="muted" id="schema-meta">Tabel, kolom, dan relasi antartabel.</p>
+        </div>
+        <div class="schema-tools">
+          <div class="legend">
+            <span><i class="lg-line"></i>FOREIGN KEY</span>
+            <span><i class="lg-line dashed"></i>tebakan dari nama kolom</span>
+          </div>
+          <div class="btn-group">
+            <button class="icon-btn" id="zoom-out" title="Perkecil"><svg><use href="#i-minus"/></svg></button>
+            <span class="zoom-label" id="zoom-label">100%</span>
+            <button class="icon-btn" id="zoom-in" title="Perbesar"><svg><use href="#i-plus"/></svg></button>
+          </div>
+          <button class="btn btn-ghost btn-sm" id="schema-reset"><svg><use href="#i-reset"/></svg>Atur ulang</button>
+        </div>
+      </div>
+      <div class="schema-canvas" id="schema-canvas">
+        <div class="schema-sizer" id="schema-sizer">
+          <div class="schema-stage" id="schema-stage">
+            <svg class="schema-edges" id="schema-edges"></svg>
+          </div>
+        </div>
+      </div>
+      <p class="schema-hint">Geser kartu untuk merapikan · klik dua kali judul tabel untuk membuka isinya</p>
     </section>
 
     <!-- ---------------- Chat ---------------- -->

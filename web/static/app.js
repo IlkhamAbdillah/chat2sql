@@ -11,6 +11,9 @@ const S = {                 // state aplikasi
   mode: "direct",           // "direct" | "rewrite"
   chatState: {},
   selectedTable: null,
+  relations: [],
+  positions: {},            // posisi kartu diagram per database (setelah digeser)
+  zoom: 1,
 };
 
 // ------------------------------------------------------------------ utilitas
@@ -150,8 +153,9 @@ async function selectDB(id) {
   S.db = id;
   const opt = $("#db-select").selectedOptions[0];
   $("#crumb-db").textContent = opt ? opt.textContent : id;
-  const { tables, examples } = await api(`/api/schema/${encodeURIComponent(id)}`);
+  const { tables, relations, examples } = await api(`/api/schema/${encodeURIComponent(id)}`);
   S.tables = tables;
+  S.relations = relations || [];
   S.selectedTable = null;
   renderTables();
   renderExamples(examples);
@@ -160,6 +164,7 @@ async function selectDB(id) {
   setSQL("");
   $("#rewrite-row").hidden = true;
   resetTableView();
+  if ($("#view-schema").classList.contains("active")) renderSchema();
 }
 
 function renderTables() {
@@ -187,13 +192,14 @@ function renderExamples(examples) {
 
 // ------------------------------------------------------------------ navigasi
 
-const VIEW_NAMES = { sql: "SQL Editor", table: "Table Editor", chat: "Percakapan" };
+const VIEW_NAMES = { sql: "SQL Editor", table: "Table Editor", schema: "Diagram Skema", chat: "Percakapan" };
 function showView(name) {
   $$(".view").forEach((v) => v.classList.toggle("active", v.id === `view-${name}`));
   $$(".rail-btn[data-view]").forEach((b) => b.classList.toggle("active", b.dataset.view === name));
   $("#crumb-view").textContent = VIEW_NAMES[name];
   $("#sidebar").classList.remove("open");
   if (name === "chat") $("#chat-input").focus();
+  if (name === "schema") renderSchema();
 }
 
 // ------------------------------------------------------------------ SQL editor + AI
@@ -273,6 +279,166 @@ async function openTable(name) {
     $("#tv-grid").innerHTML = `<div class="notice error">${md(e.message)}</div>`;
   }
 }
+
+// ------------------------------------------------------------------ Diagram skema
+
+const CARD_W = 260, HEAD_H = 40, ROW_H = 28, GAP_X = 130, GAP_Y = 48, PAD = 40;
+
+function cardHeight(t) { return HEAD_H + t.columns.length * ROW_H; }
+
+/** Tata letak otomatis: tabel yang tidak merujuk tabel lain di kolom kiri, perujuknya di kanan. */
+function autoLayout() {
+  const refs = {};
+  S.tables.forEach((t) => { refs[t.name] = new Set(); });
+  S.relations.forEach((r) => { if (r.from_table !== r.to_table) refs[r.from_table]?.add(r.to_table); });
+  const layer = {};
+  const depth = (n, seen = new Set()) => {
+    if (n in layer) return layer[n];
+    if (seen.has(n)) return 0;                       // siklus: hentikan
+    seen.add(n);
+    const parents = [...(refs[n] || [])];
+    return (layer[n] = parents.length ? 1 + Math.max(...parents.map((p) => depth(p, seen))) : 0);
+  };
+  S.tables.forEach((t) => depth(t.name));
+  const cols = [];
+  S.tables.forEach((t) => { (cols[layer[t.name]] ||= []).push(t); });
+  const pos = {};
+  cols.forEach((list, i) => {
+    if (i > 0) {   // urutkan berdasarkan posisi tabel yang dirujuk supaya garis jarang bersilangan
+      const key = (t) => { const ys = [...refs[t.name]].map((p) => pos[p]?.y ?? 0); return ys.length ? ys.reduce((a, b) => a + b) / ys.length : 0; };
+      list.sort((a, b) => key(a) - key(b));
+    }
+    let y = PAD;
+    list.forEach((t) => { pos[t.name] = { x: PAD + i * (CARD_W + GAP_X), y }; y += cardHeight(t) + GAP_Y; });
+  });
+  return pos;
+}
+
+function renderSchema() {
+  const stage = $("#schema-stage");
+  $$(".s-card", stage).forEach((c) => c.remove());
+  const nRel = S.relations.length, nInf = S.relations.filter((r) => r.inferred).length;
+  $("#schema-meta").textContent = `${S.tables.length} tabel · ${nRel} relasi` +
+    (nInf ? ` (${nInf} ditebak dari nama kolom karena tidak ada FOREIGN KEY)` : "");
+  if (!S.tables.length) return;
+  const pos = (S.positions[S.db] ||= autoLayout());
+  const fkCols = new Set(S.relations.map((r) => `${r.from_table}.${r.from_column}`));
+  for (const t of S.tables) {
+    const card = document.createElement("div");
+    card.className = "s-card";
+    card.dataset.table = t.name;
+    card.style.left = `${pos[t.name].x}px`;
+    card.style.top = `${pos[t.name].y}px`;
+    card.innerHTML = `
+      <div class="s-head" title="Klik dua kali untuk membuka isi tabel">${icon("table")}<b>${esc(t.name)}</b><span>${t.rows.toLocaleString("id-ID")} baris</span></div>
+      ${t.columns.map((c) => {
+        const fk = fkCols.has(`${t.name}.${c.name}`);
+        return `<div class="s-col ${c.pk ? "pk" : ""} ${fk ? "fk" : ""}" data-col="${esc(c.name)}">
+          <span class="s-ico">${c.pk ? icon("key") : fk ? icon("link") : ""}</span>
+          <span class="s-name">${esc(c.name)}</span><span class="s-type">${esc(c.type || "")}</span></div>`;
+      }).join("")}`;
+    stage.append(card);
+  }
+  applyZoom();
+  drawEdges();
+}
+
+function anchorY(table, col) {
+  const t = S.tables.find((x) => x.name === table);
+  const i = Math.max(0, t.columns.findIndex((c) => c.name === col));
+  return S.positions[S.db][table].y + HEAD_H + i * ROW_H + ROW_H / 2;
+}
+
+function drawEdges() {
+  const pos = S.positions[S.db];
+  if (!pos) return;
+  let w = 0, h = 0;
+  S.tables.forEach((t) => { w = Math.max(w, pos[t.name].x + CARD_W); h = Math.max(h, pos[t.name].y + cardHeight(t)); });
+  const svg = $("#schema-edges");
+  svg.setAttribute("width", w + PAD);
+  svg.setAttribute("height", h + PAD);
+  $("#schema-stage").style.width = `${w + PAD}px`;
+  $("#schema-stage").style.height = `${h + PAD}px`;
+  $("#schema-sizer").style.width = `${(w + PAD) * S.zoom}px`;
+  $("#schema-sizer").style.height = `${(h + PAD) * S.zoom}px`;
+  svg.innerHTML = S.relations.map((r, i) => {
+    const a = pos[r.from_table], b = pos[r.to_table];
+    if (!a || !b) return "";
+    const y1 = anchorY(r.from_table, r.from_column), y2 = anchorY(r.to_table, r.to_column);
+    let x1, x2, d;
+    if (r.from_table === r.to_table) {               // relasi ke diri sendiri
+      x1 = x2 = a.x + CARD_W;
+      d = `M${x1},${y1} C${x1 + 60},${y1} ${x2 + 60},${y2} ${x2},${y2}`;
+    } else {
+      const rightward = a.x + CARD_W / 2 < b.x + CARD_W / 2;
+      x1 = rightward ? a.x + CARD_W : a.x;
+      x2 = rightward ? b.x : b.x + CARD_W;
+      const dx = Math.max(50, Math.abs(x2 - x1) / 2) * (rightward ? 1 : -1);
+      d = `M${x1},${y1} C${x1 + dx},${y1} ${x2 - dx},${y2} ${x2},${y2}`;
+    }
+    const cls = r.inferred ? "inferred" : "";
+    return `<g data-rel="${i}" data-from="${esc(r.from_table)}" data-to="${esc(r.to_table)}">
+      <title>${esc(`${r.from_table}.${r.from_column} → ${r.to_table}.${r.to_column}${r.inferred ? " (tebakan)" : ""}`)}</title>
+      <path class="${cls}" d="${d}"/><circle class="${cls}" cx="${x1}" cy="${y1}" r="3"/><circle class="${cls}" cx="${x2}" cy="${y2}" r="4.5"/></g>`;
+  }).join("");
+}
+
+function highlightTable(name) {
+  $$(".s-card").forEach((c) => c.classList.toggle("hot", c.dataset.table === name));
+  $$(".s-col.hot").forEach((c) => c.classList.remove("hot"));
+  $$("#schema-edges g").forEach((g) => {
+    const on = name && (g.dataset.from === name || g.dataset.to === name);
+    g.querySelectorAll("path, circle").forEach((el) => { el.classList.toggle("hot", !!on); el.classList.toggle("dim", !!name && !on); });
+    if (on) {
+      const r = S.relations[g.dataset.rel];
+      $(`.s-card[data-table="${CSS.escape(r.from_table)}"] .s-col[data-col="${CSS.escape(r.from_column)}"]`)?.classList.add("hot");
+      $(`.s-card[data-table="${CSS.escape(r.to_table)}"] .s-col[data-col="${CSS.escape(r.to_column)}"]`)?.classList.add("hot");
+    }
+  });
+}
+
+function applyZoom() {
+  $("#schema-stage").style.transform = `scale(${S.zoom})`;
+  $("#zoom-label").textContent = `${Math.round(S.zoom * 100)}%`;
+  drawEdges();
+}
+
+// geser kartu
+let drag = null;
+$("#schema-stage").addEventListener("pointerdown", (e) => {
+  const head = e.target.closest(".s-head");
+  if (!head || e.button !== 0) return;
+  const card = head.parentElement;
+  const p = S.positions[S.db][card.dataset.table];
+  drag = { card, name: card.dataset.table, sx: e.clientX, sy: e.clientY, ox: p.x, oy: p.y };
+  card.classList.add("dragging");
+  head.setPointerCapture(e.pointerId);
+});
+$("#schema-stage").addEventListener("pointermove", (e) => {
+  if (drag) {
+    const p = S.positions[S.db][drag.name];
+    p.x = Math.max(0, drag.ox + (e.clientX - drag.sx) / S.zoom);
+    p.y = Math.max(0, drag.oy + (e.clientY - drag.sy) / S.zoom);
+    drag.card.style.left = `${p.x}px`;
+    drag.card.style.top = `${p.y}px`;
+    drawEdges();
+    highlightTable(drag.name);
+    return;
+  }
+  const card = e.target.closest(".s-card");
+  highlightTable(card ? card.dataset.table : null);
+});
+const endDrag = () => { if (drag) { drag.card.classList.remove("dragging"); drag = null; } };
+$("#schema-stage").addEventListener("pointerup", endDrag);
+$("#schema-stage").addEventListener("pointercancel", endDrag);
+$("#schema-stage").addEventListener("pointerleave", () => { if (!drag) highlightTable(null); });
+$("#schema-stage").addEventListener("dblclick", (e) => {
+  const card = e.target.closest(".s-card");
+  if (card) openTable(card.dataset.table);
+});
+$("#zoom-in").addEventListener("click", () => { S.zoom = Math.min(1.6, +(S.zoom + 0.1).toFixed(2)); applyZoom(); });
+$("#zoom-out").addEventListener("click", () => { S.zoom = Math.max(0.5, +(S.zoom - 0.1).toFixed(2)); applyZoom(); });
+$("#schema-reset").addEventListener("click", () => { delete S.positions[S.db]; S.zoom = 1; renderSchema(); });
 
 // ------------------------------------------------------------------ Percakapan
 

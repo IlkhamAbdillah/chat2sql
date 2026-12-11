@@ -70,10 +70,56 @@ def list_tables(path: str) -> list[dict]:
             cols = [{"name": c[1], "type": (c[2] or "").upper(), "pk": bool(c[5])}
                     for c in conn.execute(f'PRAGMA table_info("{q}")')]
             rows = conn.execute(f'SELECT COUNT(*) FROM "{q}"').fetchone()[0]
-            tables.append({"name": name, "rows": rows, "columns": cols})
+            fks = [{"column": f[3], "ref_table": f[2], "ref_column": f[4]}
+                   for f in conn.execute(f'PRAGMA foreign_key_list("{q}")')]
+            tables.append({"name": name, "rows": rows, "columns": cols, "fks": fks})
         return tables
     finally:
         conn.close()
+
+
+def list_relations(tables: list[dict]) -> list[dict]:
+    """Relasi antartabel untuk diagram skema.
+
+    1. FOREIGN KEY yang dideklarasikan (inferred=False).
+    2. Kalau tidak ada, ditebak dari nama kolom (inferred=True): kolom bukan-PK yang namanya sama
+       dengan PK tabel lain (anime.id_studio → studio.id_studio), atau `<tabel>_id` / `id_<tabel>`
+       ketika PK tabel itu bernama `id`.
+    """
+    names = {t["name"].lower(): t for t in tables}
+    rels, seen = [], set()
+
+    def add(src, col, dst, ref, inferred):
+        key = (src, col, dst)
+        if key not in seen and dst.lower() in names:
+            seen.add(key)
+            rels.append({"from_table": src, "from_column": col, "to_table": names[dst.lower()]["name"],
+                         "to_column": ref, "inferred": inferred})
+
+    for t in tables:
+        for fk in t.get("fks", []):
+            pks = [c["name"] for c in names.get(fk["ref_table"].lower(), {}).get("columns", []) if c["pk"]]
+            add(t["name"], fk["column"], fk["ref_table"], fk["ref_column"] or (pks[0] if pks else "?"), False)
+    declared = {(r["from_table"], r["from_column"]) for r in rels}
+    pk_owner = {}
+    for t in tables:
+        for c in t["columns"]:
+            if c["pk"]:
+                pk_owner.setdefault(c["name"].lower(), []).append(t)
+    for t in tables:
+        for c in t["columns"]:
+            if c["pk"] or (t["name"], c["name"]) in declared:
+                continue
+            col = c["name"].lower()
+            for owner in pk_owner.get(col, []):
+                if col != "id" and owner is not t:
+                    add(t["name"], c["name"], owner["name"], c["name"], True)
+            for u in tables:
+                pk = next((x["name"] for x in u["columns"] if x["pk"]), None)
+                un = u["name"].lower()
+                if u is not t and pk and pk.lower() == "id" and col in (f"{un}_id", f"id_{un}"):
+                    add(t["name"], c["name"], u["name"], pk, True)
+    return rels
 
 
 # ----------------------------------------------------------------------------- schema request body
@@ -134,7 +180,8 @@ def meta():
 def schema(db: str):
     path = db_path(db)
     label = SAMPLES.get(db)
-    return {"tables": list_tables(path), "examples": copilot.EXAMPLES.get(label, [])}
+    tables = list_tables(path)
+    return {"tables": tables, "relations": list_relations(tables), "examples": copilot.EXAMPLES.get(label, [])}
 
 
 @api.get("/api/table/{db}/{table}")
