@@ -151,3 +151,42 @@ def test_flow_sql_rejects_code(anime_db, monkeypatch):
     monkeypatch.setattr(copilot, "generate_sql", lambda *a, **k: ("#include <iostream>", ""))
     sql, st = copilot.step_sql("write bubble sort", anime_db, "chat2sql-v3")
     assert sql == "" and st == copilot.OFF_TOPIC
+
+
+def test_chat_multiturn_condense(anime_db, monkeypatch):
+    sqls = iter(["SELECT judul, skor FROM anime",
+                 "SELECT judul, skor FROM anime WHERE genre = 'Action'"])
+    monkeypatch.setattr(copilot, "generate_sql", lambda *a, **k: (next(sqls), ""))
+    reply, state, df = copilot.chat_step("Tampilkan judul dan skor semua anime.", {}, anime_db, "m", "condense")
+    assert len(df) == 21 and state["sql"] == "SELECT judul, skor FROM anime"
+    assert "Dipahami" not in reply and "```sql" in reply
+
+    seen = {}
+
+    def fake_followup(schema, msg, **kw):
+        seen.update(kw)
+        return next(sqls), "Show the title and score of all anime in the genre 'Action'."
+
+    monkeypatch.setattr(copilot, "followup_sql", fake_followup)
+    reply, state2, df = copilot.chat_step("Hanya yang Action.", state, anime_db, "m", "condense")
+    assert seen["previous_sql"] == "SELECT judul, skor FROM anime" and seen["approach"] == "condense"
+    assert "Dipahami sebagai" in reply and len(df) == 7
+    assert state2["question"].startswith("Show the title") and "Action" in state2["sql"]
+
+
+def test_chat_keeps_state_on_error_and_off_topic(anime_db, monkeypatch):
+    state = {"question": "q", "sql": "SELECT judul FROM anime"}
+    monkeypatch.setattr(copilot, "followup_sql", lambda *a, **k: ("SELECT x FROM tidak_ada", "q2"))
+    reply, new, df = copilot.chat_step("ubah", state, anime_db, "m", "edit")
+    assert df is None and new == state and "Query error" in reply
+    monkeypatch.setattr(copilot, "followup_sql", lambda *a, **k: ("", copilot.NOT_ANSWERABLE))
+    reply, new, df = copilot.chat_step("Siapa presiden?", state, anime_db, "m", "condense")
+    assert df is None and new == state and "bukan pertanyaan" in reply
+
+
+def test_md_table():
+    import pandas as pd
+    df = pd.DataFrame({"a": [1, 2, 3], "b": ["x|y", "z", "w"]})
+    t = copilot.md_table(df, max_rows=2)
+    assert t.splitlines()[0] == "| a | b |" and "x\\|y" in t and "1 baris lagi" in t
+    assert copilot.md_table(pd.DataFrame()) == ""

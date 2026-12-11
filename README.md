@@ -91,6 +91,21 @@ Catatan: 40 soal adalah sampel kecil, karena 1 soal = 2,5 poin.
 - Biayanya ±5 detik per pertanyaan.
 - Catatan: selisih 10 poin = 4 soal, jadi angka dari 40 soal ini masih kasar.
 
+### 5. Percakapan multi-turn (stretch goal)
+
+Pertanyaan lanjutan yang mengubah query sebelumnya ("Hanya yang dari Bandung.", "Urutkan dari skor tertinggi."). Diukur di 15 percakapan / 20 giliran lanjutan ([`scripts/eval_conversations.py`](scripts/eval_conversations.py)). Ada dua pendekatan ([`src/conversation.py`](src/conversation.py)):
+- **A. Gabung:** `qwen3.5:9b` menggabungkan pertanyaan sebelumnya + lanjutan menjadi satu pertanyaan utuh.
+- **B. Edit SQL:** model SQL diberi SQL sebelumnya + perintah perubahan.
+
+| Model SQL | Pendekatan | Giliran lanjutan benar | Percakapan sukses penuh |
+|---|---|---|---|
+| `chat2sql-v3` | B: edit SQL | 10/20 | 6/15 |
+| `chat2sql-v3` | A: gabung | 8/20 | 4/15 |
+| `qwen2.5:1.5b` | B: edit SQL | 13/20 | 9/15 |
+| `qwen2.5:1.5b` | A: gabung | **14/20** | **10/15** |
+
+Penggabungan oleh model 9B hampir selalu tepat (18 dari 20 tanpa cacat). Hambatannya tetap model SQL 1,5B.
+
 ---
 
 ## Temuan utama: benchmark tinggi ≠ bagus di database sungguhan
@@ -183,6 +198,7 @@ Lalu buka http://localhost:7860. Fitur demo:
 - **Database:** 🛒 E-commerce Indonesia, 🎌 Koleksi Anime ([`src/anime_db.py`](src/anime_db.py); skor bersifat ilustrasi), atau **upload file SQLite sendiri**.
 - **Model:** `chat2sql-v3` atau model dasar, untuk perbandingan langsung.
 - **Tab 🔀 Alur bertahap:** masukan bebas → ① ditulis ulang oleh `qwen3.5:9b` → ② model SQL → ③ jalankan. Hasil tiap tahap bisa dilihat dan diedit (`ollama pull qwen3.5:9b`).
+- **Tab 💬 Percakapan:** pertanyaan lanjutan yang mengubah query sebelumnya, dengan pilihan pendekatan "gabung pertanyaan" atau "edit SQL".
 - **Penyaring relevansi:** pertanyaan di luar topik ("Siapa presiden Indonesia?") ditolak sebelum SQL dibuat. Bisa dimatikan.
 - **Hasil:** query SQL yang bisa diedit lalu dijalankan ulang, dan tabel hasil (maksimal 100 baris).
 - **Keamanan:** perintah yang mengubah data ditolak dengan pesan 🛡️, baik dari model maupun ketikan pengguna.
@@ -200,7 +216,7 @@ Upload folder proyek (atau `chat2sql_colab.zip`) ke Google Drive, buka `notebook
 
 ### Tes
 ```bash
-.venv/bin/python -m pytest        # 84 tes: evaluator, guardrail, inference, demo, klien
+.venv/bin/python -m pytest        # 100 tes: evaluator, guardrail, inference, demo, klien
 ```
 
 ---
@@ -248,7 +264,6 @@ Kesamaan isi `client.py` dengan kode aslinya dijaga oleh `tests/test_client.py`.
 **Arah perbaikan:**
 - Beberapa ratus data latih berbahasa Indonesia dengan skema bisnis realistis (multi-tabel, nilai berhuruf kapital).
 - Contoh nilai kolom yang **ikut dilatih**, bukan hanya ditempel saat inference.
-- SQL percakapan multi-turn (stretch goal).
 
 ---
 
@@ -260,6 +275,7 @@ chat2sql/
 ├── dataset/                    data mentah + train/val/test (v1, v2, v3, test_noisy)
 ├── eval/
 │   ├── indo_questions.jsonl    40 soal e-commerce (ID + EN)
+│   ├── conversations.jsonl     15 skenario percakapan multi-turn
 │   └── results/                semua prediksi & metrik (*.jsonl, *.json)
 ├── models/                     Modelfile (*.gguf, merged/ tidak masuk git)
 ├── notebooks/
@@ -273,6 +289,7 @@ chat2sql/
 │   ├── execution_evaluator.py  sandbox, metrik, guardrail
 │   ├── inference.py            panggilan Ollama + ekstraksi SQL
 │   ├── client.py               klien mandiri untuk aplikasi lain
+│   ├── conversation.py         percakapan multi-turn (Fase 11)
 │   ├── data_utils.py, error_analysis.py
 │   └── ecommerce_db.py, anime_db.py   database contoh
 ├── tests/                      pytest

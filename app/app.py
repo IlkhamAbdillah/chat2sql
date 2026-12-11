@@ -26,6 +26,7 @@ from inference import (  # noqa: E402
     GATE_MODEL, NOT_ANSWERABLE, OLLAMA_URL, REWRITE_MODEL,
     generate_sql, is_relevant, looks_like_sql, rewrite_question,
 )
+from conversation import followup_sql  # noqa: E402
 
 MAX_SHOW = 100          # baris maksimum yang ditampilkan di tabel
 OFF_TOPIC = ("🤔 **Model tidak menghasilkan query SQL.** Database Copilot hanya bisa menjawab pertanyaan "
@@ -65,6 +66,10 @@ MODEL_INFO = {
     "qwen2.5:1.5b": "model dasar, tanpa fine-tuning",
 }
 PREFERRED = ["chat2sql-v3", "qwen2.5:1.5b", "chat2sql-v2", "chat2sql"]
+APPROACHES = {   # label di demo → pendekatan di src/conversation.py (diukur oleh scripts/eval_conversations.py)
+    "Gabung pertanyaan (qwen3.5:9b, ±5 detik)": "condense",
+    "Edit SQL sebelumnya (cepat, tanpa model besar)": "edit",
+}
 REWRITERS = [REWRITE_MODEL, "qwen2.5:1.5b"]   # model penulis-ulang yang dicoba, urut prioritas
 OLLAMA_DOWN = "🔌 **Tidak bisa menghubungi Ollama.** Pastikan aplikasi Ollama menyala (`ollama serve`) lalu coba lagi."
 
@@ -198,6 +203,61 @@ def step_sql(question: str, db_path: str, model: str) -> tuple[str, str]:
     return sql, f"✅ SQL dibuat oleh `{model}` dalam {time.perf_counter() - t0:.1f} detik. Lanjut ke tahap 3."
 
 
+# --------------------------------------------------------- percakapan multi-turn (Fase 11)
+
+def md_table(df: pd.DataFrame, max_rows: int = 10) -> str:
+    """Tabel markdown kecil untuk ditampilkan di dalam chat."""
+    if df is None or df.empty:
+        return ""
+    esc = lambda v: str(v).replace("|", "\\|").replace("\n", " ")  # noqa: E731
+    lines = ["| " + " | ".join(esc(c) for c in df.columns) + " |",
+             "|" + "---|" * len(df.columns)]
+    lines += ["| " + " | ".join(esc(v) for v in row) + " |" for row in df.head(max_rows).itertuples(index=False)]
+    if len(df) > max_rows:
+        lines.append(f"\n*…dan {len(df) - max_rows} baris lagi (lihat tabel di bawah).*")
+    return "\n".join(lines)
+
+
+def chat_step(message: str, state: dict, db_path: str, model: str, approach: str):
+    """Satu giliran percakapan. Return (balasan_markdown, state_baru, tabel).
+
+    state = {"question": pertanyaan utuh terakhir, "sql": SQL terakhir yang berhasil dijalankan}.
+    Giliran pertama (state kosong) diperlakukan sebagai pertanyaan biasa.
+    """
+    state = dict(state or {})
+    schema = read_schema(str(db_path))
+    understood = None
+    try:
+        if not state.get("sql"):
+            sql, _ = generate_sql(schema, message.strip(), model=model)
+            full_question = message.strip()
+        else:
+            sql, sent = followup_sql(schema, message.strip(), approach=approach, model=model,
+                                     previous_question=state.get("question", ""), previous_sql=state["sql"])
+            if sent == NOT_ANSWERABLE:
+                return ("🤔 Ini sepertinya bukan pertanyaan tentang database yang dipilih. "
+                        "Percakapan sebelumnya tetap tersimpan."), state, None
+            full_question = sent if approach == "condense" else message.strip()
+            understood = sent if approach == "condense" else None
+    except requests.ConnectionError:
+        return OLLAMA_DOWN, state, None
+    except requests.HTTPError as e:
+        return f"🔌 **Ollama mengembalikan error:** `{e}`", state, None
+    if not looks_like_sql(sql):
+        return OFF_TOPIC, state, None
+    df, status = execute(sql, db_path)
+    parts = []
+    if understood:
+        parts.append(f"🧩 *Dipahami sebagai:* {understood}")
+    parts += [f"```sql\n{sql}\n```", status]
+    if df is not None:
+        parts.append(md_table(df))
+        state = {"question": full_question, "sql": sql}   # hanya SQL yang berhasil jadi dasar giliran berikutnya
+    else:
+        parts.append("_Percakapan tetap memakai query sebelumnya yang berhasil sebagai dasar._")
+    return "\n\n".join(p for p in parts if p), state, df
+
+
 # ============================================================================
 # TAMPILAN (Gradio)
 # ============================================================================
@@ -307,6 +367,24 @@ def build_ui() -> gr.Blocks:
                     f_status = gr.Markdown()
                     f_result = gr.Dataframe(label="Hasil", interactive=False, wrap=True, max_height=420)
 
+                with gr.Tab("💬 Percakapan"):
+                    gr.Markdown(
+                        "Tanya, lalu lanjutkan dengan pertanyaan yang **mengubah query sebelumnya**, misalnya "
+                        "*\"Tampilkan nama dan kota semua pelanggan.\"* → *\"Hanya yang dari Bandung.\"* → "
+                        "*\"Urutkan berdasarkan nama.\"* Model SQL mengikuti pilihan *Model* di kiri."
+                    )
+                    c_approach = gr.Radio(list(APPROACHES), value=next(iter(APPROACHES)),
+                                          label="Cara memahami pertanyaan lanjutan")
+                    chatbot = gr.Chatbot(height=460, label="Percakapan")
+                    with gr.Row():
+                        c_input = gr.Textbox(show_label=False, scale=5,
+                                             placeholder="Tulis pertanyaan atau pertanyaan lanjutan…")
+                        c_send = gr.Button("Kirim", variant="primary", scale=1)
+                    c_reset = gr.Button("🧹 Percakapan baru", size="sm")
+                    c_result = gr.Dataframe(label="Tabel hasil terakhir (lengkap)", interactive=False, wrap=True,
+                                            max_height=360)
+                    chat_state = gr.State({})
+
         gr.Markdown(
             "<small>🛡️ Pengaman dua lapis: teks query diperiksa (hanya SELECT, satu perintah), "
             "lalu SQLite dibuka dalam mode hanya-baca dengan *authorizer* yang menolak operasi tulis. "
@@ -351,6 +429,26 @@ def build_ui() -> gr.Blocks:
                        [f_question, f_rw_status, f_sql, f_sql_status, f_result, f_status])
         f_sql_btn.click(_sql, [f_question, db_state, model], [f_sql, f_sql_status, f_result, f_status])
         f_run_btn.click(_run, [f_sql, db_state], [f_result, f_status])
+
+        def _chat(msg, history, state, path, m, appr):
+            history = list(history or [])
+            if not msg or not msg.strip():
+                return history, state, gr.update(), ""
+            if not path:
+                reply, state, df = "⚠️ Pilih atau upload database dulu.", state, None
+            else:
+                reply, state, df = chat_step(msg, state, path, m, APPROACHES[appr])
+            history += [{"role": "user", "content": msg}, {"role": "assistant", "content": reply}]
+            return history, state, (df if df is not None else gr.update()), ""
+
+        chat_inputs = [c_input, chatbot, chat_state, db_state, model, c_approach]
+        chat_outputs = [chatbot, chat_state, c_result, c_input]
+        c_send.click(_chat, chat_inputs, chat_outputs)
+        c_input.submit(_chat, chat_inputs, chat_outputs)
+        reset = (lambda: ([], {}, None), None, [chatbot, chat_state, c_result])
+        c_reset.click(*reset)
+        db_choice.change(*reset)          # ganti database → percakapan dimulai ulang
+        upload.change(*reset)
     return demo
 
 

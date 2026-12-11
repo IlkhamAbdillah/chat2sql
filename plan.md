@@ -436,10 +436,24 @@ Fitur minimal `app/app.py`:
 
 Hanya dikerjakan jika semua fase di atas selesai.
 
-- [ ] Ubah demo menjadi `gr.Chatbot`. Simpan riwayat: pertanyaan sebelumnya dan **SQL sebelumnya**.
-- [ ] Untuk pertanyaan lanjutan, kirim prompt berisi skema, SQL sebelumnya, dan instruksi baru. Contoh: *"SQL sebelumnya: SELECT ... . Ubah agar: tampilkan hanya yang di atas 10 juta rupiah."*
-- [ ] Cara paling sederhana: andalkan kemampuan model apa adanya. Cara lebih kuat: buat ±1.000–2.000 data latih sintetis berformat "SQL lama + perintah ubah → SQL baru", lalu fine-tune ulang.
-- [ ] Buat 10–20 skenario uji percakapan dan nilai keberhasilannya.
+- [x] Ubah demo menjadi `gr.Chatbot` (tab **💬 Percakapan**). Simpan riwayat: pertanyaan sebelumnya dan **SQL sebelumnya**.
+- [x] Untuk pertanyaan lanjutan, kirim prompt berisi skema, SQL sebelumnya, dan instruksi baru (pendekatan **B: edit SQL**).
+- [x] Cara paling sederhana: andalkan kemampuan model apa adanya. Ditambah pendekatan **A: gabung pertanyaan**, yaitu `qwen3.5:9b` menggabungkan pertanyaan sebelumnya + lanjutan menjadi satu pertanyaan utuh. (Fine-tune ulang dengan data sintetis "SQL lama + perintah ubah → SQL baru" tidak dikerjakan.)
+- [x] Buat 10–20 skenario uji percakapan dan nilai keberhasilannya: 15 percakapan, 35 giliran, 20 di antaranya lanjutan (`scripts/build_conversations.py` → `eval/conversations.jsonl`).
+
+> 📝 **Hasil Fase 11** (`scripts/eval_conversations.py`). Giliran lanjutan memakai hasil model sendiri dari giliran sebelumnya, jadi kesalahan ikut terbawa seperti pada pengguna sungguhan.
+>
+> | Model SQL | Pendekatan | Giliran pertama | Giliran lanjutan | Percakapan sukses penuh |
+> |---|---|---|---|---|
+> | chat2sql-v3 | B: edit SQL | 10/15 | 10/20 | 6/15 |
+> | chat2sql-v3 | A: gabung (qwen3.5:9b) | 10/15 | 8/20 | 4/15 |
+> | qwen2.5:1.5b | B: edit SQL | 13/15 | 13/20 | 9/15 |
+> | qwen2.5:1.5b | A: gabung (qwen3.5:9b) | 13/15 | **14/20** | **10/15** |
+>
+> - **Penggabungan oleh `qwen3.5:9b` hampir selalu tepat.** Dari 20 pertanyaan gabungan, hanya 2 yang cacat kecil (mis. nilai `'Pendukung'` ikut diterjemahkan jadi "supporting"). Kesalahan terbanyak ada di model SQL 1,5B: chat2sql-v3 tetap suka menambah JOIN, menghilangkan kolom, atau salah memilih kolom (`provinsi` alih-alih `kota`).
+> - **Edit SQL bekerja baik kalau SQL sebelumnya benar**, karena perubahannya kecil. Kalau SQL sebelumnya salah, kesalahannya terbawa, dan kadang hasilnya aneh (`genre = 'Kalau buatan Kyoto Animation?'`). Kelebihannya: cepat dan tanpa model besar.
+> - Selisih antar pendekatan hanya 1–2 giliran, jadi keduanya disediakan di demo. Defaultnya A, karena pertanyaan hasil gabungan **ditampilkan** ("🧩 Dipahami sebagai: ..."), sehingga pengguna bisa melihat apakah kesalahannya ada di pemahaman atau di SQL.
+> - Hanya SQL yang **berhasil dijalankan** yang menjadi dasar giliran berikutnya. Mengganti database atau menekan "🧹 Percakapan baru" mengosongkan riwayat.
 
 ---
 
