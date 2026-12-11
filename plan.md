@@ -450,7 +450,7 @@ Hanya dikerjakan jika semua fase di atas selesai.
 > | qwen2.5:1.5b | B: edit SQL | 13/15 | 13/20 | 9/15 |
 > | qwen2.5:1.5b | A: gabung (qwen3.5:9b) | 13/15 | **14/20** | **10/15** |
 >
-> - **Penggabungan oleh `qwen3.5:9b` hampir selalu tepat.** Dari 20 pertanyaan gabungan, hanya 2 yang cacat kecil (mis. nilai `'Pendukung'` ikut diterjemahkan jadi "supporting"). Kesalahan terbanyak ada di model SQL 1,5B: chat2sql-v3 tetap suka menambah JOIN, menghilangkan kolom, atau salah memilih kolom (`provinsi` alih-alih `kota`).
+> - **Penggabungan oleh `qwen3.5:9b` hampir selalu tepat.** Ke-20 pertanyaan gabungan maknanya benar. Ada 3 yang cacat pada nilai teks: "action" tanpa kutip dan huruf kapital (giliran 9.1, lalu terbawa ke 9.2), dan `'Pendukung'` yang ikut diterjemahkan jadi "supporting" (13.1). Kesalahan terbanyak ada di model SQL 1,5B: chat2sql-v3 tetap suka menambah JOIN, menghilangkan kolom, atau salah memilih kolom (`provinsi` alih-alih `kota`).
 > - **Edit SQL bekerja baik kalau SQL sebelumnya benar**, karena perubahannya kecil. Kalau SQL sebelumnya salah, kesalahannya terbawa, dan kadang hasilnya aneh (`genre = 'Kalau buatan Kyoto Animation?'`). Kelebihannya: cepat dan tanpa model besar.
 > - Selisih antar pendekatan hanya 1–2 giliran, jadi keduanya disediakan di demo. Defaultnya A, karena pertanyaan hasil gabungan **ditampilkan** ("🧩 Dipahami sebagai: ..."), sehingga pengguna bisa melihat apakah kesalahannya ada di pemahaman atau di SQL.
 > - Hanya SQL yang **berhasil dijalankan** yang menjadi dasar giliran berikutnya. Mengganti database atau menekan "🧹 Percakapan baru" mengosongkan riwayat.

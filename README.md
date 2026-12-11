@@ -104,7 +104,7 @@ Pertanyaan lanjutan yang mengubah query sebelumnya ("Hanya yang dari Bandung.", 
 | `qwen2.5:1.5b` | B: edit SQL | 13/20 | 9/15 |
 | `qwen2.5:1.5b` | A: gabung | **14/20** | **10/15** |
 
-Penggabungan oleh model 9B hampir selalu tepat (18 dari 20 tanpa cacat). Hambatannya tetap model SQL 1,5B.
+Ke-20 pertanyaan gabungan dari model 9B maknanya benar. Ada 3 yang cacat pada nilai teks: "action" tanpa kutip dan huruf kapital (dua giliran berturut-turut), dan `'Pendukung'` yang ikut diterjemahkan. Hambatan utamanya tetap model SQL 1,5B.
 
 ---
 
