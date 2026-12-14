@@ -87,7 +87,7 @@ Catatan: 40 soal adalah sampel kecil, karena 1 soal = 2,5 poin.
 
 - Untuk soal **bahasa Indonesia**, penulisan ulang membantu kedua model. Kombinasi `qwen3.5:9b` + model dasar mendapat skor tertinggi di seluruh studi kasus (75%).
 - Untuk soal **bahasa Inggris** yang sudah rapi, penulisan ulang malah merugikan. Makna kadang bergeser sedikit ("Which city" → "Which cities"), dan perubahan kecil pada kalimat bisa membuat model 1,5B menambah JOIN.
-- Rewriter juga menolak permintaan di luar topik (`NOT_ANSWERABLE`) dan memahami perintah gaya programmer ("coba join tabel studio dan anime" → "Show the name of each studio and the title of its anime.").
+- Rewriter juga menolak permintaan di luar topik (`NOT_ANSWERABLE`) dan memahami perintah gaya programmer (mis. "coba join tabel A dan B").
 - Biayanya ±5 detik per pertanyaan.
 - Catatan: selisih 10 poin = 4 soal, jadi angka dari 40 soal ini masih kasar.
 
@@ -195,7 +195,7 @@ Untuk pembanding, pasang juga model dasarnya: `ollama pull qwen2.5:1.5b`.
 .venv/bin/python app/app.py
 ```
 Lalu buka http://localhost:7860. Fitur demo:
-- **Database:** 🛒 E-commerce Indonesia, 🎌 Koleksi Anime ([`src/anime_db.py`](src/anime_db.py); skor bersifat ilustrasi), atau **upload file SQLite sendiri**.
+- **Database:** 🛒 E-commerce Indonesia, atau **upload file SQLite sendiri**.
 - **Model:** `chat2sql-v3` atau model dasar, untuk perbandingan langsung.
 - **Tab 🔀 Alur bertahap:** masukan bebas → ① ditulis ulang oleh `qwen3.5:9b` → ② model SQL → ③ jalankan. Hasil tiap tahap bisa dilihat dan diedit (`ollama pull qwen3.5:9b`).
 - **Tab 💬 Percakapan:** pertanyaan lanjutan yang mengubah query sebelumnya, dengan pilihan pendekatan "gabung pertanyaan" atau "edit SQL".
@@ -211,7 +211,7 @@ Tampilan alternatif bergaya dashboard database (tema gelap, daftar tabel, SQL ed
 Lalu buka http://localhost:8000. Isinya:
 - **SQL Editor:** kotak tanya AI dengan mode *Langsung* atau *Rewrite dulu* (hasil tulis ulang bisa diedit), editor SQL dengan pewarnaan sintaks (Ctrl+Enter untuk menjalankan), dan grid hasil.
 - **Table Editor:** klik tabel di panel kiri untuk melihat kolom, tipe, kunci utama, dan 100 baris pertama.
-- **Diagram Skema:** kartu per tabel (kolom, tipe, kunci) dan garis relasi. FOREIGN KEY yang dideklarasikan digambar garis penuh. Kalau tidak ada, relasi ditebak dari nama kolom (mis. `anime.id_studio` → `studio.id_studio`) dan digambar putus-putus. Kartu bisa digeser dan di-zoom.
+- **Diagram Skema:** kartu per tabel (kolom, tipe, kunci) dan garis relasi. FOREIGN KEY yang dideklarasikan digambar garis penuh. Kalau tidak ada, relasi ditebak dari nama kolom (mis. `pesanan.id_pelanggan` → `pelanggan.id_pelanggan`) dan digambar putus-putus. Kartu bisa digeser dan di-zoom.
 - **Percakapan:** chat multi-turn. Setiap jawaban berisi SQL, status, tabel, dan tombol "Buka di editor".
 - **Panel kiri:** pilih database atau upload file SQLite, daftar tabel beserta jumlah baris, dan status Ollama.
 
@@ -259,14 +259,14 @@ Semua aturan itu sudah dikemas di **[`src/client.py`](src/client.py)**: satu fil
 ```python
 from client import Chat2SQL, QueryError
 
-c = Chat2SQL("anime.db")                  # model default: chat2sql-v3
+c = Chat2SQL("toko.db")                   # model default: chat2sql-v3
 try:
-    sql, cols, rows = c.ask("Anime apa yang kuberi skor 10?")
+    sql, cols, rows = c.ask("Barang apa yang paling sering dibeli?")
 except QueryError as e:
     print("Query ditolak / error:", e)
 ```
 
-Atau langsung dari terminal: `python src/client.py anime.db "Anime apa yang kuberi skor 10?"`.
+Atau langsung dari terminal: `python src/client.py toko.db "Barang apa yang paling sering dibeli?"`.
 Kesamaan isi `client.py` dengan kode aslinya dijaga oleh `tests/test_client.py`.
 
 ---
@@ -274,7 +274,7 @@ Kesamaan isi `client.py` dengan kode aslinya dijaga oleh `tests/test_client.py`.
 ## Keterbatasan
 
 - **Model dasar masih lebih baik di database bisnis nyata berbahasa Indonesia** (65% vs 52,5%). Untuk skema seperti itu, model dasar adalah pilihan yang lebih aman saat ini. Model fine-tuned unggul di skema yang mirip data latih (78% vs 60%) dan di skema yang penuh pengecoh.
-- **JOIN tak perlu** masih terjadi (18 dari 56 soal satu tabel, model dasar 12). Akibatnya hasil bisa diam-diam salah. Contoh: "anime buatan studio Bones" di-JOIN dengan tabel `tontonan`, sehingga anime yang belum ada di daftar tontonan hilang dari hasil. **Selalu periksa SQL-nya**; itu sebabnya demo menampilkan query, bukan hanya hasilnya.
+- **JOIN tak perlu** masih terjadi (18 dari 56 soal satu tabel, model dasar 12). Akibatnya hasil bisa diam-diam salah. Contoh: pertanyaan yang cukup dijawab dari satu tabel malah di-JOIN ke tabel lain, sehingga baris yang tidak punya pasangan di tabel itu hilang dari hasil. **Selalu periksa SQL-nya**; itu sebabnya demo menampilkan query, bukan hanya hasilnya.
 - **Nilai teks harus persis sama** (`'Selesai'` ≠ `'selesai'`). Model tidak melihat isi tabel dan cenderung menulis huruf kecil (warisan label WikiSQL).
 - **Bahasa Indonesia** ±17 poin lebih rendah daripada bahasa Inggris, karena seluruh data latih berbahasa Inggris. Angka seperti "300 ribu" sering salah dibaca.
 - **Pertanyaan di luar topik.** Model Text-to-SQL selalu memaksakan SQL. Contohnya, "Siapa presiden Indonesia ke 7?" dijawab `SELECT nama FROM pelanggan WHERE ... provinsi = 'Indonesia'`, dan "buatkan kode C++" kadang dijawab dengan kode C++. Ada dua pengaman:
@@ -317,7 +317,7 @@ chat2sql/
 │   ├── client.py               klien mandiri untuk aplikasi lain
 │   ├── conversation.py         percakapan multi-turn (Fase 11)
 │   ├── data_utils.py, error_analysis.py
-│   └── ecommerce_db.py, anime_db.py   database contoh
+│   └── ecommerce_db.py         database contoh
 ├── tests/                      pytest
 ├── plan.md                     catatan proyek per fase (log eksperimen lengkap)
 ├── requirements.txt            lingkungan lokal

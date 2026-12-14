@@ -428,7 +428,7 @@ Fitur minimal `app/app.py`:
 
 > 📝 **Hasil Fase 10:**
 > - `README.md` berisi semua tabel hasil, temuan *shortcut learning* v1→v3, cara kerja, instalasi (dua cara memasang model di Ollama, keduanya sudah diuji), dan keterbatasan.
-> - `src/client.py` adalah klien **mandiri** (hanya butuh `requests`) untuk aplikasi lain, misalnya proyek MyAnimeList. Isinya prompt, format skema, guardrail, dan class `Chat2SQL`. Kesamaannya dengan kode asli dijaga oleh `tests/test_client.py` (total 71 tes).
+> - `src/client.py` adalah klien **mandiri** (hanya butuh `requests`) untuk aplikasi lain. Isinya prompt, format skema, guardrail, dan class `Chat2SQL`. Kesamaannya dengan kode asli dijaga oleh `tests/test_client.py` (total 71 tes).
 
 ---
 
